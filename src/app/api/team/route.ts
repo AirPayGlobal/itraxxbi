@@ -28,7 +28,8 @@ export async function GET() {
 
   const [profiles, invitations] = await Promise.all([
     // Client users are managed per customer on the Customers page.
-    db.from("profiles").select("id, email, name, role, department, job_title, is_active, clerk_user_id").neq("role", "CLIENT").order("name"),
+    // Demo people (is_demo) belong to the demo logins' separate dataset, never the real team.
+    db.from("profiles").select("id, email, name, role, department, job_title, is_active, clerk_user_id").neq("role", "CLIENT").eq("is_demo", false).order("name"),
     db.from("invitations").select("email, name, role, department, job_title").neq("role", "CLIENT"),
   ]);
   if (profiles.error) return NextResponse.json({ ok: false, error: profiles.error.message }, { status: 500 });
