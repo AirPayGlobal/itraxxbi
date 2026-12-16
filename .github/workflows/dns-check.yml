@@ -1,0 +1,15 @@
+name: dns-check
+on:
+  push:
+    branches: [claude/dns-check]
+jobs:
+  dig:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for h in itraxxbi.sinapsedi.com clerk.sinapsedi.com accounts.sinapsedi.com clkmail.sinapsedi.com clk._domainkey.sinapsedi.com clk2._domainkey.sinapsedi.com; do
+            echo "== $h"; dig +short CNAME $h @1.1.1.1; dig +short A $h @1.1.1.1
+          done
+          echo "== NS"; dig +short NS sinapsedi.com @1.1.1.1
+          echo "== HTTPS clerk"; curl -sS -o /dev/null -w "%{http_code}\n" --max-time 20 https://clerk.sinapsedi.com/v1/environment || true
+          echo "== cert"; echo | openssl s_client -connect clerk.sinapsedi.com:443 -servername clerk.sinapsedi.com 2>/dev/null | openssl x509 -noout -subject -enddate 2>/dev/null || echo "no TLS"
