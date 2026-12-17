@@ -31,6 +31,7 @@ import {
   FileUp,
   Paperclip,
   CheckCircle2,
+  Printer,
 } from "lucide-react";
 import { ImportDialog } from "@/components/data-import/import-dialog";
 import { RecordFiles } from "@/components/files/record-files";
@@ -50,10 +51,19 @@ import {
   usePayslipPeriods,
   usePayslipsForPeriod,
   useUpdatePayslip,
+  useUpdateEmployeePayDetails,
   type Payslip,
   type PayrollPerson,
 } from "@/lib/hooks/use-payslips";
 import {
+  DEDUCTION_KEYS,
+  DEFAULT_ORDINARY_HOURS_PER_WEEK,
+  EARNING_KEYS,
+  hourlyBasicWage,
+  overtimePay,
+  payslipComplianceWarnings,
+  socialSecurityCeiling,
+  socialSecurityMaxContribution,
   amountKey,
   amountLabel,
   calculateStatutoryDeductions,
@@ -1119,6 +1129,15 @@ function PayslipDetailModal({
           >
             Close
           </button>
+          <a
+            href={`/salary-advice/${payslip.id}`}
+            target="_blank"
+            rel="noopener"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Printer className="h-4 w-4" />
+            Salary Advice
+          </a>
           {isEditable(payslip) && (
             <>
               <button
@@ -1155,7 +1174,11 @@ function toLines(map: AmountMap): Line[] {
   return Object.entries(map).map(([k, v]) => ({ id: ++lineSeq, label: amountLabel(k), amount: String(v) }));
 }
 
-const CANONICAL_KEYS = ["paye", "social_security", "pension", "medical_aid", "housing", "transport", "overtime"];
+const CANONICAL_KEYS = [
+  ...new Set<string>(["paye", "social_security", "pension", "medical_aid", "housing", "transport", "overtime", ...EARNING_KEYS, ...DEDUCTION_KEYS]),
+];
+const EARNING_SUGGESTIONS = EARNING_KEYS.map(amountLabel);
+const DEDUCTION_SUGGESTIONS = DEDUCTION_KEYS.filter((k) => k !== "paye" && k !== "social_security").map(amountLabel);
 
 /** Lines -> stored map. Labels of existing or well-known keys map back to those keys. */
 function toMap(lines: Line[], original: AmountMap): AmountMap {
@@ -1176,14 +1199,24 @@ function LinesEditor({
   lines,
   setLines,
   placeholder,
+  suggestions = [],
 }: {
   title: string;
   lines: Line[];
   setLines: (fn: (prev: Line[]) => Line[]) => void;
   placeholder: string;
+  suggestions?: string[];
 }) {
+  const listId = `lines-${amountKey(title)}`;
+  const used = new Set(lines.map((l) => l.label.trim()));
+  const unused = suggestions.filter((s) => !used.has(s));
   return (
     <div>
+      <datalist id={listId}>
+        {suggestions.map((s) => (
+          <option key={s} value={s} />
+        ))}
+      </datalist>
       <div className="mb-2 flex items-center justify-between">
         <h4 className="text-sm font-semibold text-slate-700">{title}</h4>
         <button
@@ -1195,11 +1228,26 @@ function LinesEditor({
         </button>
       </div>
       {lines.length === 0 && <p className="text-xs text-slate-400">None</p>}
+      {unused.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {unused.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setLines((prev) => [...prev, { id: ++lineSeq, label: s, amount: "" }])}
+              className="rounded-full border border-slate-200 px-2 py-0.5 text-[11px] text-slate-600 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+            >
+              + {s}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="space-y-2">
         {lines.map((l) => (
           <div key={l.id} className="flex items-center gap-2">
             <input
               value={l.label}
+              list={listId}
               placeholder={placeholder}
               onChange={(e) =>
                 setLines((prev) => prev.map((x) => (x.id === l.id ? { ...x, label: e.target.value } : x)))
@@ -1246,14 +1294,51 @@ function EditPayslipModal({
   const [payDate, setPayDate] = useState(payslip.pay_date ?? "");
   const [allowanceLines, setAllowanceLines] = useState<Line[]>(() => toLines(payslip.allowances));
   const [deductionLines, setDeductionLines] = useState<Line[]>(() => toLines(payslip.deductions));
+  const meta = payslip.meta ?? {};
+  const [ot15, setOt15] = useState(meta.hours?.overtime_15 ? String(meta.hours.overtime_15) : "");
+  const [ot20, setOt20] = useState(meta.hours?.overtime_20 ? String(meta.hours.overtime_20) : "");
+  const [loanBalance, setLoanBalance] = useState(meta.loan_balance ? String(meta.loan_balance) : "");
+  const [ordinaryHours, setOrdinaryHours] = useState(String(meta.ordinary_hours_week ?? DEFAULT_ORDINARY_HOURS_PER_WEEK));
+  const [travelPct, setTravelPct] = useState(meta.travel_business_pct ? String(meta.travel_business_pct) : "");
+  const [erPension, setErPension] = useState(meta.employer_contributions?.pension ? String(meta.employer_contributions.pension) : "");
+  const [erMedical, setErMedical] = useState(meta.employer_contributions?.medical ? String(meta.employer_contributions.medical) : "");
+  const emp = person?.employee ?? null;
+  const updateEmployee = useUpdateEmployeePayDetails();
+  const [idNumber, setIdNumber] = useState(emp?.id_number ?? "");
+  const [costCode, setCostCode] = useState(emp?.cost_code ?? "");
+  const [paymentMethod, setPaymentMethod] = useState(emp?.payment_method ?? "EFT");
+  const [startDate, setStartDate] = useState(emp?.start_date?.slice(0, 10) ?? "");
 
   const basicNum = Number(basic) || 0;
   const allowances = toMap(allowanceLines, payslip.allowances);
   const deductions = toMap(deductionLines, payslip.deductions);
   const totals = computePayslipTotals({ basic_salary: basicNum, allowances, deductions });
+  const warnings = payslipComplianceWarnings({
+    basic_salary: basicNum,
+    allowances,
+    deductions,
+    overtimeHours: (Number(ot15) || 0) + (Number(ot20) || 0),
+  });
+  const hourly = hourlyBasicWage(basicNum, Number(ordinaryHours));
+
+  /** Sets the overtime lines from the hours: 1.5x / 2x the hourly basic wage. */
+  function calcOvertime() {
+    const pay = overtimePay(basicNum, { normal: Number(ot15), sundayHoliday: Number(ot20) }, Number(ordinaryHours));
+    setAllowanceLines((prev) => {
+      const rest = prev.filter((l) => l.label.trim() !== amountLabel("overtime_15") && l.label.trim() !== amountLabel("overtime_20"));
+      const add: Line[] = [];
+      if (pay.overtime_15) add.push({ id: ++lineSeq, label: amountLabel("overtime_15"), amount: String(pay.overtime_15) });
+      if (pay.overtime_20) add.push({ id: ++lineSeq, label: amountLabel("overtime_20"), amount: String(pay.overtime_20) });
+      return [...rest, ...add];
+    });
+  }
 
   function recalcStatutory() {
-    const stat = calculateStatutoryDeductions(basicNum, allowances);
+    const stat = calculateStatutoryDeductions(basicNum, allowances, {
+      period: payslip.period,
+      deductions,
+      travelBusinessPct: Number(travelPct) || 0,
+    });
     setDeductionLines((prev) => {
       const next = prev.filter((l) => {
         const label = l.label.trim();
@@ -1267,17 +1352,49 @@ function EditPayslipModal({
     });
   }
 
-  function save() {
-    update.mutate(
-      {
+  async function save() {
+    const hours: Record<string, number> = {};
+    if (Number(ot15) > 0) hours.overtime_15 = round2(Number(ot15));
+    if (Number(ot20) > 0) hours.overtime_20 = round2(Number(ot20));
+    const nextMeta = {
+      ...meta,
+      hours,
+      loan_balance: round2(Number(loanBalance) || 0),
+      ordinary_hours_week: Number(ordinaryHours) > 0 ? Number(ordinaryHours) : DEFAULT_ORDINARY_HOURS_PER_WEEK,
+      travel_business_pct: Math.min(Math.max(Number(travelPct) || 0, 0), 100),
+      employer_contributions: {
+        pension: round2(Number(erPension) || 0),
+        medical: round2(Number(erMedical) || 0),
+      },
+    };
+    try {
+      if (
+        emp &&
+        (idNumber.trim() !== (emp.id_number ?? "") ||
+          costCode.trim() !== (emp.cost_code ?? "") ||
+          paymentMethod.trim() !== (emp.payment_method ?? "EFT") ||
+          (startDate && startDate !== emp.start_date.slice(0, 10)))
+      ) {
+        await updateEmployee.mutateAsync({
+          employeeId: emp.id,
+          id_number: idNumber.trim() || null,
+          cost_code: costCode.trim() || null,
+          payment_method: paymentMethod.trim() || "EFT",
+          start_date: startDate ? new Date(`${startDate}T00:00:00Z`).toISOString() : emp.start_date,
+        });
+      }
+      await update.mutateAsync({
         id: payslip.id,
         basic_salary: round2(basicNum),
         allowances,
         deductions,
         pay_date: payDate || null,
-      },
-      { onSuccess: onClose }
-    );
+        meta: nextMeta,
+      });
+      onClose();
+    } catch {
+      /* errors are shown by the hooks */
+    }
   }
 
   return (
@@ -1325,7 +1442,63 @@ function EditPayslipModal({
             lines={allowanceLines}
             setLines={setAllowanceLines}
             placeholder="e.g. Housing Allowance"
+            suggestions={EARNING_SUGGESTIONS}
           />
+
+          <div className="rounded-lg border border-slate-200 p-3">
+            <h4 className="mb-2 text-sm font-semibold text-slate-700">Overtime</h4>
+            <div className="grid grid-cols-3 gap-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Hours at 1.5x (ordinary days)</label>
+                <input type="number" step="0.5" min="0" value={ot15} onChange={(e) => setOt15(e.target.value)} className={inputCls} placeholder="0" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Hours at 2x (Sundays / public holidays)</label>
+                <input type="number" step="0.5" min="0" value={ot20} onChange={(e) => setOt20(e.target.value)} className={inputCls} placeholder="0" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Ordinary hours per week</label>
+                <input type="number" step="0.5" min="1" max="45" value={ordinaryHours} onChange={(e) => setOrdinaryHours(e.target.value)} className={inputCls} />
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500">
+                Hourly basic wage {formatCurrency(round2(hourly))} (basic ÷ weekly hours × 52/12).
+              </p>
+              <button
+                type="button"
+                onClick={calcOvertime}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Calculate overtime pay
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Business share of travel / motor vehicle allowance (%)</label>
+              <input type="number" step="1" min="0" max="100" value={travelPct} onChange={(e) => setTravelPct(e.target.value)} className={inputCls} placeholder="0" />
+              <p className="mt-1 text-xs text-slate-400">Non-taxable only for proven business travel (logbook). Leave 0 if unsure.</p>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Loan balance due (N$)</label>
+              <input type="number" step="0.01" min="0" value={loanBalance} onChange={(e) => setLoanBalance(e.target.value)} className={inputCls} placeholder="0.00" />
+              <p className="mt-1 text-xs text-slate-400">Shown for information; not deducted.</p>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Employer pension contribution (N$)</label>
+              <input type="number" step="0.01" min="0" value={erPension} onChange={(e) => setErPension(e.target.value)} className={inputCls} placeholder="0.00" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Employer medical aid contribution (N$)</label>
+              <input type="number" step="0.01" min="0" value={erMedical} onChange={(e) => setErMedical(e.target.value)} className={inputCls} placeholder="0.00" />
+            </div>
+            <p className="col-span-2 -mt-2 text-xs text-slate-400">
+              Employer contributions are paid to the funds: they show under cost to company and aren&rsquo;t part of the employee&rsquo;s pay or PAYE.
+            </p>
+          </div>
 
           <div>
             <LinesEditor
@@ -1333,6 +1506,7 @@ function EditPayslipModal({
               lines={deductionLines}
               setLines={setDeductionLines}
               placeholder="e.g. Pension Fund"
+              suggestions={DEDUCTION_SUGGESTIONS}
             />
             <button
               type="button"
@@ -1343,9 +1517,50 @@ function EditPayslipModal({
               Recalculate PAYE &amp; Social Security
             </button>
             <p className="mt-1 text-xs text-slate-400">
-              PAYE uses the Namibian annual tax table on gross pay; Social Security is 0.9% of basic, capped at N$99.
+              PAYE: Namibian annual tax table on regular taxable pay (less the employee&rsquo;s pension contribution, up to
+              N$150,000 a year), with commission, overtime, bonus and leave pay taxed at the marginal rate. Social Security:
+              0.9% of basic, on a basic wage of N$500 up to N${socialSecurityCeiling(payslip.period).toLocaleString("en-US")}{" "}
+              for {formatPeriod(payslip.period)} (max {formatCurrency(socialSecurityMaxContribution(payslip.period))}).
             </p>
           </div>
+
+          {emp ? (
+            <div>
+              <h4 className="mb-2 text-sm font-semibold text-slate-700">Employee details on the salary advice</h4>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">ID number</label>
+                  <input value={idNumber} onChange={(e) => setIdNumber(e.target.value)} className={inputCls} />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Cost code</label>
+                  <input value={costCode} onChange={(e) => setCostCode(e.target.value)} className={inputCls} placeholder="e.g. M2MGT710" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Method of payment</label>
+                  <input value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className={inputCls} placeholder="EFT" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Date of appointment</label>
+                  <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputCls} />
+                </div>
+              </div>
+              <p className="mt-1 text-xs text-slate-400">Saved on the employee&rsquo;s record, so they apply to all their payslips.</p>
+            </div>
+          ) : (
+            <p className="text-xs text-amber-700">This person has no employment record, so ID number and cost code can&rsquo;t be set.</p>
+          )}
+
+          {warnings.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+              {warnings.map((w) => (
+                <p key={w} className="flex gap-1.5">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  {w}
+                </p>
+              ))}
+            </div>
+          )}
 
           <div className="rounded-lg border-2 border-slate-200 bg-slate-50 p-4 text-sm">
             <div className="flex justify-between">
@@ -1372,10 +1587,10 @@ function EditPayslipModal({
           </button>
           <button
             onClick={save}
-            disabled={update.isPending}
+            disabled={update.isPending || updateEmployee.isPending}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
           >
-            {update.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            {(update.isPending || updateEmployee.isPending) && <Loader2 className="h-4 w-4 animate-spin" />}
             Save Changes
           </button>
         </div>
