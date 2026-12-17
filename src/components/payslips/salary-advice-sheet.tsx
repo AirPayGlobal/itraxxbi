@@ -20,6 +20,8 @@ import type {
 export type SalaryAdviceSheetData = {
   payslip: PayslipRow;
   name: string;
+  /** Occupation (job title), required on the remuneration statement. */
+  jobTitle?: string | null;
   employee: EmployeeRow | null;
   company: CompanySettingsRow | null;
 };
@@ -27,7 +29,7 @@ export type SalaryAdviceSheetData = {
 const cell = "px-1 py-0 text-right tabular-nums";
 
 export function SalaryAdviceSheet({ data }: { data: SalaryAdviceSheetData }) {
-  const { payslip, employee, company, name } = data;
+  const { payslip, employee, company, name, jobTitle } = data;
   const advice = useMemo(
     () =>
       buildSalaryAdvice({
@@ -55,6 +57,7 @@ export function SalaryAdviceSheet({ data }: { data: SalaryAdviceSheetData }) {
         <img src={logo} alt={company?.payslip_employer_name ?? "Company logo"} className="h-[15mm] w-auto object-contain" />
       </div>
       <div className="mt-2 text-center text-[7.5pt] leading-tight" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
+        {company?.payslip_employer_name && <p className="font-bold">{company.payslip_employer_name}</p>}
         {company?.payslip_reg_number && <p>Reg. No. {company.payslip_reg_number}</p>}
         {postal.map((line) => (
           <p key={line}>{line}</p>
@@ -81,10 +84,15 @@ export function SalaryAdviceSheet({ data }: { data: SalaryAdviceSheetData }) {
       <p className="mt-4">Date of appointment: {formatAppointmentDate(employee?.start_date)}</p>
       <p className="mt-3 font-bold">{name}</p>
       <div className="grid grid-cols-[1fr_1fr]">
-        <p>{employee?.id_number ? `ID: ${employee.id_number}` : employee?.employee_number ? `Employee No: ${employee.employee_number}` : ""}</p>
+        <p>{employee?.id_number ? `ID: ${employee.id_number}` : ""}</p>
         <p>
           Method of payment:<span className="ml-8">{employee?.payment_method || "EFT"}</span>
         </p>
+        <p>{employee?.employee_number ? `Employee No: ${employee.employee_number}` : ""}</p>
+        <p>
+          Pay period:<span className="ml-[4.6rem]">{formatPeriod(payslip.period)}</span>
+        </p>
+        {jobTitle && <p className="col-span-2">Occupation: {jobTitle}</p>}
       </div>
 
       {/* Earnings */}

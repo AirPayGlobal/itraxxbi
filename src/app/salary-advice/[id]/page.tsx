@@ -22,7 +22,7 @@ async function loadAdvice(id: string): Promise<AdviceData | null> {
   if (!payslip) return null;
   const { data: viewerId } = await supabase.rpc("current_profile_id");
   const [profileRes, employeeRes, companyRes, viewerRes] = await Promise.all([
-    supabase.from("profiles").select("name").eq("id", payslip.user_id).maybeSingle(),
+    supabase.from("profiles").select("name, job_title").eq("id", payslip.user_id).maybeSingle(),
     supabase.from("employees").select("*").eq("user_id", payslip.user_id).maybeSingle(),
     supabase.from("company_settings").select("*").eq("id", "default").maybeSingle(),
     viewerId
@@ -32,6 +32,7 @@ async function loadAdvice(id: string): Promise<AdviceData | null> {
   return {
     payslip,
     name: profileRes.data?.name ?? "Unknown employee",
+    jobTitle: profileRes.data?.job_title ?? null,
     employee: employeeRes.data ?? null,
     company: companyRes.data ?? null,
     viewerId: (viewerId as string | null) ?? null,

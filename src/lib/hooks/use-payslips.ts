@@ -189,7 +189,7 @@ export function useGeneratePayslips() {
         const basic_salary = Number(p.employee!.salary) || 0;
         const allowances: AmountMap = {};
         const deductions: AmountMap = cleanAmounts(
-          calculateStatutoryDeductions(basic_salary, allowances)
+          calculateStatutoryDeductions(basic_salary, allowances, { period })
         );
         return {
           payslip_number: numbers[i],

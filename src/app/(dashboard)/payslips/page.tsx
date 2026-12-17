@@ -57,7 +57,13 @@ import {
 } from "@/lib/hooks/use-payslips";
 import {
   DEDUCTION_KEYS,
+  DEFAULT_ORDINARY_HOURS_PER_WEEK,
   EARNING_KEYS,
+  hourlyBasicWage,
+  overtimePay,
+  payslipComplianceWarnings,
+  socialSecurityCeiling,
+  socialSecurityMaxContribution,
   amountKey,
   amountLabel,
   calculateStatutoryDeductions,
@@ -1292,6 +1298,10 @@ function EditPayslipModal({
   const [ot15, setOt15] = useState(meta.hours?.overtime_15 ? String(meta.hours.overtime_15) : "");
   const [ot20, setOt20] = useState(meta.hours?.overtime_20 ? String(meta.hours.overtime_20) : "");
   const [loanBalance, setLoanBalance] = useState(meta.loan_balance ? String(meta.loan_balance) : "");
+  const [ordinaryHours, setOrdinaryHours] = useState(String(meta.ordinary_hours_week ?? DEFAULT_ORDINARY_HOURS_PER_WEEK));
+  const [travelPct, setTravelPct] = useState(meta.travel_business_pct ? String(meta.travel_business_pct) : "");
+  const [erPension, setErPension] = useState(meta.employer_contributions?.pension ? String(meta.employer_contributions.pension) : "");
+  const [erMedical, setErMedical] = useState(meta.employer_contributions?.medical ? String(meta.employer_contributions.medical) : "");
   const emp = person?.employee ?? null;
   const updateEmployee = useUpdateEmployeePayDetails();
   const [idNumber, setIdNumber] = useState(emp?.id_number ?? "");
@@ -1303,9 +1313,32 @@ function EditPayslipModal({
   const allowances = toMap(allowanceLines, payslip.allowances);
   const deductions = toMap(deductionLines, payslip.deductions);
   const totals = computePayslipTotals({ basic_salary: basicNum, allowances, deductions });
+  const warnings = payslipComplianceWarnings({
+    basic_salary: basicNum,
+    allowances,
+    deductions,
+    overtimeHours: (Number(ot15) || 0) + (Number(ot20) || 0),
+  });
+  const hourly = hourlyBasicWage(basicNum, Number(ordinaryHours));
+
+  /** Sets the overtime lines from the hours: 1.5x / 2x the hourly basic wage. */
+  function calcOvertime() {
+    const pay = overtimePay(basicNum, { normal: Number(ot15), sundayHoliday: Number(ot20) }, Number(ordinaryHours));
+    setAllowanceLines((prev) => {
+      const rest = prev.filter((l) => l.label.trim() !== amountLabel("overtime_15") && l.label.trim() !== amountLabel("overtime_20"));
+      const add: Line[] = [];
+      if (pay.overtime_15) add.push({ id: ++lineSeq, label: amountLabel("overtime_15"), amount: String(pay.overtime_15) });
+      if (pay.overtime_20) add.push({ id: ++lineSeq, label: amountLabel("overtime_20"), amount: String(pay.overtime_20) });
+      return [...rest, ...add];
+    });
+  }
 
   function recalcStatutory() {
-    const stat = calculateStatutoryDeductions(basicNum, allowances);
+    const stat = calculateStatutoryDeductions(basicNum, allowances, {
+      period: payslip.period,
+      deductions,
+      travelBusinessPct: Number(travelPct) || 0,
+    });
     setDeductionLines((prev) => {
       const next = prev.filter((l) => {
         const label = l.label.trim();
@@ -1323,7 +1356,17 @@ function EditPayslipModal({
     const hours: Record<string, number> = {};
     if (Number(ot15) > 0) hours.overtime_15 = round2(Number(ot15));
     if (Number(ot20) > 0) hours.overtime_20 = round2(Number(ot20));
-    const nextMeta = { ...meta, hours, loan_balance: round2(Number(loanBalance) || 0) };
+    const nextMeta = {
+      ...meta,
+      hours,
+      loan_balance: round2(Number(loanBalance) || 0),
+      ordinary_hours_week: Number(ordinaryHours) > 0 ? Number(ordinaryHours) : DEFAULT_ORDINARY_HOURS_PER_WEEK,
+      travel_business_pct: Math.min(Math.max(Number(travelPct) || 0, 0), 100),
+      employer_contributions: {
+        pension: round2(Number(erPension) || 0),
+        medical: round2(Number(erMedical) || 0),
+      },
+    };
     try {
       if (
         emp &&
@@ -1402,21 +1445,58 @@ function EditPayslipModal({
             suggestions={EARNING_SUGGESTIONS}
           />
 
-          <div className="grid grid-cols-3 gap-4">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">OT hours (1.5x)</label>
-              <input type="number" step="0.5" min="0" value={ot15} onChange={(e) => setOt15(e.target.value)} className={inputCls} placeholder="0" />
+          <div className="rounded-lg border border-slate-200 p-3">
+            <h4 className="mb-2 text-sm font-semibold text-slate-700">Overtime</h4>
+            <div className="grid grid-cols-3 gap-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Hours at 1.5x (ordinary days)</label>
+                <input type="number" step="0.5" min="0" value={ot15} onChange={(e) => setOt15(e.target.value)} className={inputCls} placeholder="0" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Hours at 2x (Sundays / public holidays)</label>
+                <input type="number" step="0.5" min="0" value={ot20} onChange={(e) => setOt20(e.target.value)} className={inputCls} placeholder="0" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Ordinary hours per week</label>
+                <input type="number" step="0.5" min="1" max="45" value={ordinaryHours} onChange={(e) => setOrdinaryHours(e.target.value)} className={inputCls} />
+              </div>
             </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500">
+                Hourly basic wage {formatCurrency(round2(hourly))} (basic ÷ weekly hours × 52/12).
+              </p>
+              <button
+                type="button"
+                onClick={calcOvertime}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Calculate overtime pay
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">OT hours (2x)</label>
-              <input type="number" step="0.5" min="0" value={ot20} onChange={(e) => setOt20(e.target.value)} className={inputCls} placeholder="0" />
+              <label className="mb-1 block text-xs font-medium text-slate-600">Business share of travel / motor vehicle allowance (%)</label>
+              <input type="number" step="1" min="0" max="100" value={travelPct} onChange={(e) => setTravelPct(e.target.value)} className={inputCls} placeholder="0" />
+              <p className="mt-1 text-xs text-slate-400">Non-taxable only for proven business travel (logbook). Leave 0 if unsure.</p>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Loan balance due (N$)</label>
               <input type="number" step="0.01" min="0" value={loanBalance} onChange={(e) => setLoanBalance(e.target.value)} className={inputCls} placeholder="0.00" />
+              <p className="mt-1 text-xs text-slate-400">Shown for information; not deducted.</p>
             </div>
-            <p className="col-span-3 -mt-2 text-xs text-slate-400">
-              Hours are printed on the salary advice; enter the overtime amounts as allowance lines. The loan balance is shown for information only.
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Employer pension contribution (N$)</label>
+              <input type="number" step="0.01" min="0" value={erPension} onChange={(e) => setErPension(e.target.value)} className={inputCls} placeholder="0.00" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Employer medical aid contribution (N$)</label>
+              <input type="number" step="0.01" min="0" value={erMedical} onChange={(e) => setErMedical(e.target.value)} className={inputCls} placeholder="0.00" />
+            </div>
+            <p className="col-span-2 -mt-2 text-xs text-slate-400">
+              Employer contributions are paid to the funds: they show under cost to company and aren&rsquo;t part of the employee&rsquo;s pay or PAYE.
             </p>
           </div>
 
@@ -1437,8 +1517,10 @@ function EditPayslipModal({
               Recalculate PAYE &amp; Social Security
             </button>
             <p className="mt-1 text-xs text-slate-400">
-              PAYE uses the Namibian annual tax table on taxable pay (30% of the motor vehicle allowance is non-taxable); Social
-              Security is 0.9% of basic, capped at N$99.
+              PAYE: Namibian annual tax table on regular taxable pay (less the employee&rsquo;s pension contribution, up to
+              N$150,000 a year), with commission, overtime, bonus and leave pay taxed at the marginal rate. Social Security:
+              0.9% of basic, on a basic wage of N$500 up to N${socialSecurityCeiling(payslip.period).toLocaleString("en-US")}{" "}
+              for {formatPeriod(payslip.period)} (max {formatCurrency(socialSecurityMaxContribution(payslip.period))}).
             </p>
           </div>
 
@@ -1467,6 +1549,17 @@ function EditPayslipModal({
             </div>
           ) : (
             <p className="text-xs text-amber-700">This person has no employment record, so ID number and cost code can&rsquo;t be set.</p>
+          )}
+
+          {warnings.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+              {warnings.map((w) => (
+                <p key={w} className="flex gap-1.5">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  {w}
+                </p>
+              ))}
+            </div>
           )}
 
           <div className="rounded-lg border-2 border-slate-200 bg-slate-50 p-4 text-sm">

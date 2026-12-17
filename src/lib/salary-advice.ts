@@ -3,8 +3,16 @@
 //
 // Layout follows the M2M Global Technologies salary advice spreadsheet:
 // earnings with OT hours / taxable / non-taxable / total columns, gross
-// remuneration, deductions, net pay, and a cost-to-company breakdown in which
-// the employer's Social Security contribution is carved out of the basic salary.
+// remuneration, deductions, net pay and cost to company.
+//
+// Where the spreadsheet differed from Namibian law, the law wins:
+// * employer pension / medical aid contributions are paid to the funds, not to
+//   the employee, and aren't taxable in the employee's hands, so they appear
+//   under cost to company rather than in earnings;
+// * the employer's Social Security contribution is a cost on top of the basic
+//   salary, not carved out of it;
+// * a travel / motor vehicle allowance is non-taxable only for the business
+//   share the employee can prove (entered per payslip), not a fixed 30%.
 
 import {
   DEDUCTION_KEYS,
@@ -55,8 +63,6 @@ export type SalaryAdvice = {
   costToCompanyTotal: number;
 };
 
-const OVERTIME_KEYS = ["overtime_15", "overtime_20", "overtime"];
-
 export function buildSalaryAdvice(input: {
   basic_salary: number;
   allowances: AmountMap | null | undefined;
@@ -67,10 +73,11 @@ export function buildSalaryAdvice(input: {
   const allowances = input.allowances ?? {};
   const deductionsMap = input.deductions ?? {};
   const hours = input.meta?.hours ?? {};
+  const travelPct = Number(input.meta?.travel_business_pct) || 0;
 
   const earningLine = (key: string, amount: number, label = adviceLabel(key)): EarningLine => {
     const total = round2(amount);
-    const nonTaxable = nonTaxablePortion(key, total);
+    const nonTaxable = nonTaxablePortion(key, total, travelPct);
     return { key, label, hours: Number(hours[key]) || 0, taxable: round2(total - nonTaxable), nonTaxable, total };
   };
 
@@ -102,23 +109,14 @@ export function buildSalaryAdvice(input: {
     [...deductions, ...otherDeductions].reduce((a, l) => a + l.amount, 0)
   );
 
-  // Cost to company. The employer matches the employee's Social Security
-  // contribution, and the template takes that out of the basic salary.
+  // Cost to company: everything paid to the employee, plus what the employer
+  // pays on top (its matching Social Security share and fund contributions).
   const employerSsc = round2(Number(deductionsMap.social_security) || 0);
-  const amt = (k: string) => round2(Number(allowances[k]) || 0);
-  const ctcExtras = Object.keys(allowances).filter(
-    (k) =>
-      !OVERTIME_KEYS.includes(k) &&
-      !["commission", "thanksgiving", "cellphone", "housing", "travel", "entertainment", "motor_vehicle", "pension_employer", "medical_employer"].includes(k) &&
-      amt(k) !== 0
-  );
+  const employerFunds = input.meta?.employer_contributions ?? {};
   const costToCompany: AmountLine[] = [
-    { key: "basic", label: "Basic Salary", amount: round2(basic - employerSsc) },
-    { key: "overtime", label: "Overtime", amount: round2(OVERTIME_KEYS.reduce((a, k) => a + amt(k), 0)) },
-    ...["commission", "thanksgiving", "cellphone", "housing", "travel", "entertainment", "motor_vehicle", "pension_employer", "medical_employer"].map(
-      (k) => ({ key: k, label: adviceLabel(k), amount: amt(k) })
-    ),
-    ...ctcExtras.map((k) => ({ key: k, label: adviceLabel(k), amount: amt(k) })),
+    ...earnings.filter((l) => l.total !== 0 || l.key === "basic").map((l) => ({ key: l.key, label: l.label, amount: l.total })),
+    { key: "pension_employer", label: adviceLabel("pension_employer"), amount: round2(Number(employerFunds.pension) || 0) },
+    { key: "medical_employer", label: adviceLabel("medical_employer"), amount: round2(Number(employerFunds.medical) || 0) },
     { key: "social_security_employer", label: "Social Security - Employer Contribution", amount: employerSsc },
   ];
   const costToCompanyTotal = round2(costToCompany.reduce((a, l) => a + l.amount, 0));

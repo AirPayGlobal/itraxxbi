@@ -518,6 +518,12 @@ export type PayslipMeta = {
   hours?: Record<string, number>;
   /** Outstanding loan balance shown for information; not deducted. */
   loan_balance?: number;
+  /** Business share (%) of travel / motor vehicle allowance, backed by a logbook; non-taxable. */
+  travel_business_pct?: number;
+  /** Ordinary hours per week used for the hourly basic wage (overtime). */
+  ordinary_hours_week?: number;
+  /** Employer contributions paid to funds: cost to company, not paid to or taxed on the employee. */
+  employer_contributions?: { pension?: number; medical?: number };
 };
 
 export type DealStage = "lead" | "qualified" | "proposal" | "negotiation" | "closed_won" | "closed_lost";
