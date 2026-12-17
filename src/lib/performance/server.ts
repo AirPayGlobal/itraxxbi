@@ -214,6 +214,8 @@ export async function liveProjection(
   to: string,
   /** Calculate with this (draft) template or role profile instead, for previews. */
   preview?: ConfigRow | null,
+  /** Use this frozen review configuration as-is (cut-off snapshots of a review). */
+  frozen?: ReviewConfig | null,
 ): Promise<LiveResult> {
   const isDemo = subject.is_demo;
   const now = Date.now();
@@ -261,7 +263,9 @@ export async function liveProjection(
     }
   }
 
-  const resolved = resolveConfig(subject, (settingsRes.data as EmployeeSettings | null) ?? null, configs, team.length > 0, preview);
+  const resolved = frozen
+    ? { config: frozen, defaulted: [] as string[] }
+    : resolveConfig(subject, (settingsRes.data as EmployeeSettings | null) ?? null, configs, team.length > 0, preview);
   const { values, facts } = computeMetrics({
     periodStart: from,
     cutoff: to,

@@ -6,21 +6,21 @@ export const roleAccess: Record<string, string[]> = {
     "/customers", "/customer-onboarding", "/staff", "/hr", "/payslips",
     "/documents", "/inventory", "/finance", "/sales-pipeline", "/my-portal",
     "/meeting-ai", "/traxx", "/settings", "/salary-advice", "/my-work",
-    "/my-performance", "/performance-settings",
+    "/my-performance", "/performance-settings", "/reviews",
   ],
   MANAGER: [
     "/", "/projects", "/tasks", "/jobcards", "/inspections", "/tickets",
     "/customers", "/customer-onboarding", "/staff", "/hr", "/payslips", "/documents",
     "/inventory", "/finance", "/sales-pipeline", "/my-portal", "/meeting-ai",
-    "/traxx", "/salary-advice", "/my-work", "/my-performance",
+    "/traxx", "/salary-advice", "/my-work", "/my-performance", "/reviews",
   ],
   TECHNICIAN: [
     "/", "/tasks", "/jobcards", "/inspections", "/tickets", "/customers",
-    "/documents", "/inventory", "/my-portal", "/salary-advice", "/my-work", "/my-performance",
+    "/documents", "/inventory", "/my-portal", "/salary-advice", "/my-work", "/my-performance", "/reviews",
   ],
   STAFF: [
     "/", "/tasks", "/tickets", "/documents", "/hr", "/my-portal", "/salary-advice", "/my-work",
-    "/my-performance",
+    "/my-performance", "/reviews",
   ],
   // On the demo site the read-only login can look at every module (it still can't change anything:
   // the database refuses VIEWER writes). Settings stays closed so nobody can change the shared login.

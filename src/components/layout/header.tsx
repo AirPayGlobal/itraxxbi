@@ -44,6 +44,7 @@ const routeTitles: Record<string, string> = {
   "/payslips": "Payslips",
   "/my-work": "My Work",
   "/my-performance": "My Performance",
+  "/reviews": "Performance Reviews",
   "/performance-settings": "Performance settings",
   "/documents": "Documents",
   "/inventory": "Inventory",
