@@ -166,3 +166,62 @@ export function useSetLeaveStatus() {
     onError: (e: Error) => toast.error(e.message || "Failed to update request"),
   });
 }
+
+/** Contact details for one person (profile). */
+export function useProfileDetails(userId: string | null) {
+  return useQuery({
+    queryKey: [...PROFILE_KEY, "details", userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, name, email, phone, avatar, department, job_title, role, is_active, created_at")
+        .eq("id", userId!)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+export type EmployeeUpdate = Partial<
+  Pick<
+    EmployeeRow,
+    | "employee_number"
+    | "start_date"
+    | "end_date"
+    | "date_of_birth"
+    | "contract_type"
+    | "salary"
+    | "bank_name"
+    | "bank_account"
+    | "tax_number"
+    | "id_number"
+    | "cost_code"
+    | "payment_method"
+    | "emergency_contact"
+    | "emergency_phone"
+    | "annual_leave_balance"
+    | "sick_leave_balance"
+    | "compassionate_leave_balance"
+  >
+>;
+
+/** Update an employee record (managers/admins; enforced by the database). */
+export function useUpdateEmployee() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, patch }: { id: string; patch: EmployeeUpdate }): Promise<Employee> => {
+      const { data, error } = await supabase.from("employees").update(patch).eq("id", id).select().maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("Only managers and admins can edit employee records.");
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: EMP_KEY });
+      qc.invalidateQueries({ queryKey: ["payroll_people"] });
+      toast.success("Employee details saved");
+    },
+    onError: (e: Error) => toast.error(e.message || "Failed to save employee details"),
+  });
+}
