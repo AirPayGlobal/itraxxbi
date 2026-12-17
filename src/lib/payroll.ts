@@ -85,14 +85,40 @@ export function calculateSocialSecurity(basicSalary: number): number {
   );
 }
 
-/** Statutory deductions for a month: PAYE on gross (basic + allowances), SSC on basic. */
+// ---------------------------------------------------------------------------
+// Taxable vs non-taxable earnings
+// ---------------------------------------------------------------------------
+
+/**
+ * Share of an allowance that is not taxed. Per the company's salary advice
+ * template, 30% of the motor vehicle allowance is non-taxable; everything else
+ * is fully taxable.
+ */
+export const NON_TAXABLE_SHARE: Readonly<Record<string, number>> = {
+  motor_vehicle: 0.3,
+};
+
+/** Non-taxable part of an allowance amount. */
+export function nonTaxablePortion(key: string, amount: number): number {
+  return round2((Number(amount) || 0) * (NON_TAXABLE_SHARE[key] ?? 0));
+}
+
+/** Taxable monthly earnings: basic plus allowances, less their non-taxable parts. */
+export function taxableEarnings(basicSalary: number, allowances: AmountMap = {}): number {
+  let total = Number(basicSalary) || 0;
+  for (const [k, v] of Object.entries(allowances)) {
+    total += (Number(v) || 0) - nonTaxablePortion(k, Number(v));
+  }
+  return round2(total);
+}
+
+/** Statutory deductions for a month: PAYE on taxable earnings, SSC on basic. */
 export function calculateStatutoryDeductions(
   basicSalary: number,
   allowances: AmountMap = {}
 ): { paye: number; social_security: number } {
-  const gross = (Number(basicSalary) || 0) + sumAmounts(allowances);
   return {
-    paye: calculateNamibiaMonthlyPaye(gross),
+    paye: calculateNamibiaMonthlyPaye(taxableEarnings(basicSalary, allowances)),
     social_security: calculateSocialSecurity(basicSalary),
   };
 }
@@ -194,7 +220,32 @@ const KNOWN_LABELS: Record<string, string> = {
   housing: "Housing Allowance",
   transport: "Transport Allowance",
   overtime: "Overtime",
+  // Lines from the salary advice template (see src/lib/salary-advice.ts).
+  accrued_leave: "Accrued Leave",
+  overtime_15: "Overtime (1.5x)",
+  overtime_20: "Overtime (2x)",
+  commission: "Commission",
+  thanksgiving: "Thanks Giving",
+  cellphone: "Cellphone Allowance",
+  travel: "Travel Allowance",
+  entertainment: "Entertainment Allowance",
+  motor_vehicle: "Motor Vehicle Allowance",
+  pension_employer: "Pension Fund - Employer Contribution",
+  medical_employer: "Medical Aid - Employer Contribution",
+  loans: "Loans + Other",
+  unpaid_leave: "Unpaid Leave",
 };
+
+/** Earnings lines offered when editing a payslip, in salary advice order. */
+export const EARNING_KEYS = [
+  "accrued_leave", "overtime_15", "overtime_20", "commission", "thanksgiving", "cellphone",
+  "housing", "travel", "entertainment", "motor_vehicle", "pension_employer", "medical_employer",
+] as const;
+
+/** Deduction lines offered when editing a payslip, in salary advice order. */
+export const DEDUCTION_KEYS = [
+  "paye", "social_security", "pension", "medical_aid", "loans", "unpaid_leave",
+] as const;
 
 /** Human label for an allowance/deduction key ("social_security" -> "Social Security"). */
 export function amountLabel(key: string): string {

@@ -5,20 +5,20 @@ export const roleAccess: Record<string, string[]> = {
     "/", "/projects", "/tasks", "/jobcards", "/inspections", "/tickets",
     "/customers", "/customer-onboarding", "/staff", "/hr", "/payslips",
     "/documents", "/inventory", "/finance", "/sales-pipeline", "/my-portal",
-    "/meeting-ai", "/traxx", "/settings",
+    "/meeting-ai", "/traxx", "/settings", "/salary-advice",
   ],
   MANAGER: [
     "/", "/projects", "/tasks", "/jobcards", "/inspections", "/tickets",
     "/customers", "/customer-onboarding", "/staff", "/hr", "/payslips", "/documents",
     "/inventory", "/finance", "/sales-pipeline", "/my-portal", "/meeting-ai",
-    "/traxx",
+    "/traxx", "/salary-advice",
   ],
   TECHNICIAN: [
     "/", "/tasks", "/jobcards", "/inspections", "/tickets", "/customers",
-    "/documents", "/inventory", "/my-portal",
+    "/documents", "/inventory", "/my-portal", "/salary-advice",
   ],
   STAFF: [
-    "/", "/tasks", "/tickets", "/documents", "/hr", "/my-portal",
+    "/", "/tasks", "/tickets", "/documents", "/hr", "/my-portal", "/salary-advice",
   ],
   // On the demo site the read-only login can look at every module (it still can't change anything:
   // the database refuses VIEWER writes). Settings stays closed so nobody can change the shared login.

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { createClient, getSignedInProfile } from "@/lib/supabase/client";
 import type {
   EmployeeRow,
+  PayslipMeta,
   PayslipRow,
   ProfileRow,
   RecordFileRow,
@@ -51,6 +52,7 @@ function normalise(row: PayslipRow): Payslip {
     net_pay: Number(row.net_pay) || 0,
     allowances: (row.allowances ?? {}) as AmountMap,
     deductions: (row.deductions ?? {}) as AmountMap,
+    meta: (row.meta ?? {}) as PayslipMeta,
   };
 }
 
@@ -228,6 +230,7 @@ export type PayslipEdit = {
   allowances: AmountMap;
   deductions: AmountMap;
   pay_date?: string | null;
+  meta?: PayslipMeta;
 };
 
 /** Edit a DRAFT/GENERATED payslip's amounts; totals are recomputed. */
@@ -247,6 +250,7 @@ export function useUpdatePayslip() {
           deductions,
         }),
         ...(input.pay_date !== undefined ? { pay_date: input.pay_date } : {}),
+        ...(input.meta !== undefined ? { meta: input.meta } : {}),
       };
       const { data, error } = await supabase
         .from("payslips")
@@ -430,5 +434,32 @@ export function useMarkPayslipViewed() {
       qc.invalidateQueries({ queryKey: KEY });
     },
     onError: (e: Error) => toast.error(e.message || "Failed to update payslip"),
+  });
+}
+
+export type EmployeePayDetails = {
+  employeeId: string;
+  id_number: string | null;
+  cost_code: string | null;
+  payment_method: string;
+  start_date: string;
+};
+
+/** Update the employee details printed on the salary advice (managers/admins). */
+export function useUpdateEmployeePayDetails() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ employeeId, ...patch }: EmployeePayDetails): Promise<void> => {
+      const { error, count } = await supabase
+        .from("employees")
+        .update(patch, { count: "exact" })
+        .eq("id", employeeId);
+      if (error) throw error;
+      if (count === 0) throw new Error("Couldn't update the employee record.");
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["payroll_people"] });
+    },
+    onError: (e: Error) => toast.error(e.message || "Failed to update employee details"),
   });
 }

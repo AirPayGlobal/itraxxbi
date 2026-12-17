@@ -320,6 +320,82 @@ function CompanyTab() {
         </div>
       )}
       <SaveBar onSave={handleSave} />
+
+      <PayslipLetterhead />
+    </div>
+  );
+}
+
+/** Letterhead printed on salary advices (the employing entity, which can differ from the trading brand). */
+function PayslipLetterhead() {
+  const { data: settings } = useCompanySettings();
+  if (!settings) return null;
+  // Remount when the saved row changes so the form starts from the stored values.
+  return <PayslipLetterheadForm key={settings.updated_at} settings={settings} />;
+}
+
+const LETTERHEAD_FIELDS = [
+  "payslip_employer_name",
+  "payslip_reg_number",
+  "payslip_postal_address",
+  "payslip_physical_address",
+  "payslip_phone",
+  "payslip_fax",
+  "payslip_email",
+  "payslip_logo_url",
+] as const;
+
+function PayslipLetterheadForm({ settings }: { settings: NonNullable<ReturnType<typeof useCompanySettings>["data"]> }) {
+  const saveSettings = useSaveCompanySettings();
+  const [f, setF] = useState(
+    () => Object.fromEntries(LETTERHEAD_FIELDS.map((k) => [k, settings[k] ?? ""])) as Record<(typeof LETTERHEAD_FIELDS)[number], string>
+  );
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setF((prev) => ({ ...prev, [k]: e.target.value }));
+
+  const save = async () => {
+    try {
+      await saveSettings.mutateAsync(
+        Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim() || null]))
+      );
+    } catch {
+      /* toast handled in the hook */
+    }
+  };
+
+  return (
+    <div className="mt-10 border-t border-slate-200 pt-8">
+      <SectionHeading
+        title="Payslip Letterhead"
+        subtitle="Printed at the top of every salary advice. Use the employing company's details."
+      />
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field label="Employer name">
+          <input className={inputCls} value={f.payslip_employer_name} onChange={set("payslip_employer_name")} />
+        </Field>
+        <Field label="Registration number">
+          <input className={inputCls} value={f.payslip_reg_number} onChange={set("payslip_reg_number")} />
+        </Field>
+        <Field label="Postal address" hint="One line per row, as printed.">
+          <textarea rows={3} className={inputCls} value={f.payslip_postal_address} onChange={set("payslip_postal_address")} />
+        </Field>
+        <Field label="Physical address">
+          <textarea rows={3} className={inputCls} value={f.payslip_physical_address} onChange={set("payslip_physical_address")} />
+        </Field>
+        <Field label="Office number">
+          <input className={inputCls} value={f.payslip_phone} onChange={set("payslip_phone")} />
+        </Field>
+        <Field label="Email2Fax">
+          <input className={inputCls} value={f.payslip_fax} onChange={set("payslip_fax")} />
+        </Field>
+        <Field label="Email">
+          <input className={inputCls} value={f.payslip_email} onChange={set("payslip_email")} />
+        </Field>
+        <Field label="Logo URL" hint="Leave as /brand/m2m-logo.png to use the M2M logo.">
+          <input className={inputCls} value={f.payslip_logo_url} onChange={set("payslip_logo_url")} />
+        </Field>
+      </div>
+      <SaveBar onSave={save} />
     </div>
   );
 }

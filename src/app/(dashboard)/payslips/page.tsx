@@ -31,6 +31,7 @@ import {
   FileUp,
   Paperclip,
   CheckCircle2,
+  Printer,
 } from "lucide-react";
 import { ImportDialog } from "@/components/data-import/import-dialog";
 import { RecordFiles } from "@/components/files/record-files";
@@ -50,10 +51,13 @@ import {
   usePayslipPeriods,
   usePayslipsForPeriod,
   useUpdatePayslip,
+  useUpdateEmployeePayDetails,
   type Payslip,
   type PayrollPerson,
 } from "@/lib/hooks/use-payslips";
 import {
+  DEDUCTION_KEYS,
+  EARNING_KEYS,
   amountKey,
   amountLabel,
   calculateStatutoryDeductions,
@@ -1119,6 +1123,15 @@ function PayslipDetailModal({
           >
             Close
           </button>
+          <a
+            href={`/salary-advice/${payslip.id}`}
+            target="_blank"
+            rel="noopener"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Printer className="h-4 w-4" />
+            Salary Advice
+          </a>
           {isEditable(payslip) && (
             <>
               <button
@@ -1155,7 +1168,11 @@ function toLines(map: AmountMap): Line[] {
   return Object.entries(map).map(([k, v]) => ({ id: ++lineSeq, label: amountLabel(k), amount: String(v) }));
 }
 
-const CANONICAL_KEYS = ["paye", "social_security", "pension", "medical_aid", "housing", "transport", "overtime"];
+const CANONICAL_KEYS = [
+  ...new Set<string>(["paye", "social_security", "pension", "medical_aid", "housing", "transport", "overtime", ...EARNING_KEYS, ...DEDUCTION_KEYS]),
+];
+const EARNING_SUGGESTIONS = EARNING_KEYS.map(amountLabel);
+const DEDUCTION_SUGGESTIONS = DEDUCTION_KEYS.filter((k) => k !== "paye" && k !== "social_security").map(amountLabel);
 
 /** Lines -> stored map. Labels of existing or well-known keys map back to those keys. */
 function toMap(lines: Line[], original: AmountMap): AmountMap {
@@ -1176,14 +1193,24 @@ function LinesEditor({
   lines,
   setLines,
   placeholder,
+  suggestions = [],
 }: {
   title: string;
   lines: Line[];
   setLines: (fn: (prev: Line[]) => Line[]) => void;
   placeholder: string;
+  suggestions?: string[];
 }) {
+  const listId = `lines-${amountKey(title)}`;
+  const used = new Set(lines.map((l) => l.label.trim()));
+  const unused = suggestions.filter((s) => !used.has(s));
   return (
     <div>
+      <datalist id={listId}>
+        {suggestions.map((s) => (
+          <option key={s} value={s} />
+        ))}
+      </datalist>
       <div className="mb-2 flex items-center justify-between">
         <h4 className="text-sm font-semibold text-slate-700">{title}</h4>
         <button
@@ -1195,11 +1222,26 @@ function LinesEditor({
         </button>
       </div>
       {lines.length === 0 && <p className="text-xs text-slate-400">None</p>}
+      {unused.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {unused.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setLines((prev) => [...prev, { id: ++lineSeq, label: s, amount: "" }])}
+              className="rounded-full border border-slate-200 px-2 py-0.5 text-[11px] text-slate-600 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+            >
+              + {s}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="space-y-2">
         {lines.map((l) => (
           <div key={l.id} className="flex items-center gap-2">
             <input
               value={l.label}
+              list={listId}
               placeholder={placeholder}
               onChange={(e) =>
                 setLines((prev) => prev.map((x) => (x.id === l.id ? { ...x, label: e.target.value } : x)))
@@ -1246,6 +1288,16 @@ function EditPayslipModal({
   const [payDate, setPayDate] = useState(payslip.pay_date ?? "");
   const [allowanceLines, setAllowanceLines] = useState<Line[]>(() => toLines(payslip.allowances));
   const [deductionLines, setDeductionLines] = useState<Line[]>(() => toLines(payslip.deductions));
+  const meta = payslip.meta ?? {};
+  const [ot15, setOt15] = useState(meta.hours?.overtime_15 ? String(meta.hours.overtime_15) : "");
+  const [ot20, setOt20] = useState(meta.hours?.overtime_20 ? String(meta.hours.overtime_20) : "");
+  const [loanBalance, setLoanBalance] = useState(meta.loan_balance ? String(meta.loan_balance) : "");
+  const emp = person?.employee ?? null;
+  const updateEmployee = useUpdateEmployeePayDetails();
+  const [idNumber, setIdNumber] = useState(emp?.id_number ?? "");
+  const [costCode, setCostCode] = useState(emp?.cost_code ?? "");
+  const [paymentMethod, setPaymentMethod] = useState(emp?.payment_method ?? "EFT");
+  const [startDate, setStartDate] = useState(emp?.start_date?.slice(0, 10) ?? "");
 
   const basicNum = Number(basic) || 0;
   const allowances = toMap(allowanceLines, payslip.allowances);
@@ -1267,17 +1319,39 @@ function EditPayslipModal({
     });
   }
 
-  function save() {
-    update.mutate(
-      {
+  async function save() {
+    const hours: Record<string, number> = {};
+    if (Number(ot15) > 0) hours.overtime_15 = round2(Number(ot15));
+    if (Number(ot20) > 0) hours.overtime_20 = round2(Number(ot20));
+    const nextMeta = { ...meta, hours, loan_balance: round2(Number(loanBalance) || 0) };
+    try {
+      if (
+        emp &&
+        (idNumber.trim() !== (emp.id_number ?? "") ||
+          costCode.trim() !== (emp.cost_code ?? "") ||
+          paymentMethod.trim() !== (emp.payment_method ?? "EFT") ||
+          (startDate && startDate !== emp.start_date.slice(0, 10)))
+      ) {
+        await updateEmployee.mutateAsync({
+          employeeId: emp.id,
+          id_number: idNumber.trim() || null,
+          cost_code: costCode.trim() || null,
+          payment_method: paymentMethod.trim() || "EFT",
+          start_date: startDate ? new Date(`${startDate}T00:00:00Z`).toISOString() : emp.start_date,
+        });
+      }
+      await update.mutateAsync({
         id: payslip.id,
         basic_salary: round2(basicNum),
         allowances,
         deductions,
         pay_date: payDate || null,
-      },
-      { onSuccess: onClose }
-    );
+        meta: nextMeta,
+      });
+      onClose();
+    } catch {
+      /* errors are shown by the hooks */
+    }
   }
 
   return (
@@ -1325,7 +1399,26 @@ function EditPayslipModal({
             lines={allowanceLines}
             setLines={setAllowanceLines}
             placeholder="e.g. Housing Allowance"
+            suggestions={EARNING_SUGGESTIONS}
           />
+
+          <div className="grid grid-cols-3 gap-4">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">OT hours (1.5x)</label>
+              <input type="number" step="0.5" min="0" value={ot15} onChange={(e) => setOt15(e.target.value)} className={inputCls} placeholder="0" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">OT hours (2x)</label>
+              <input type="number" step="0.5" min="0" value={ot20} onChange={(e) => setOt20(e.target.value)} className={inputCls} placeholder="0" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Loan balance due (N$)</label>
+              <input type="number" step="0.01" min="0" value={loanBalance} onChange={(e) => setLoanBalance(e.target.value)} className={inputCls} placeholder="0.00" />
+            </div>
+            <p className="col-span-3 -mt-2 text-xs text-slate-400">
+              Hours are printed on the salary advice; enter the overtime amounts as allowance lines. The loan balance is shown for information only.
+            </p>
+          </div>
 
           <div>
             <LinesEditor
@@ -1333,6 +1426,7 @@ function EditPayslipModal({
               lines={deductionLines}
               setLines={setDeductionLines}
               placeholder="e.g. Pension Fund"
+              suggestions={DEDUCTION_SUGGESTIONS}
             />
             <button
               type="button"
@@ -1343,9 +1437,37 @@ function EditPayslipModal({
               Recalculate PAYE &amp; Social Security
             </button>
             <p className="mt-1 text-xs text-slate-400">
-              PAYE uses the Namibian annual tax table on gross pay; Social Security is 0.9% of basic, capped at N$99.
+              PAYE uses the Namibian annual tax table on taxable pay (30% of the motor vehicle allowance is non-taxable); Social
+              Security is 0.9% of basic, capped at N$99.
             </p>
           </div>
+
+          {emp ? (
+            <div>
+              <h4 className="mb-2 text-sm font-semibold text-slate-700">Employee details on the salary advice</h4>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">ID number</label>
+                  <input value={idNumber} onChange={(e) => setIdNumber(e.target.value)} className={inputCls} />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Cost code</label>
+                  <input value={costCode} onChange={(e) => setCostCode(e.target.value)} className={inputCls} placeholder="e.g. M2MGT710" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Method of payment</label>
+                  <input value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className={inputCls} placeholder="EFT" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Date of appointment</label>
+                  <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputCls} />
+                </div>
+              </div>
+              <p className="mt-1 text-xs text-slate-400">Saved on the employee&rsquo;s record, so they apply to all their payslips.</p>
+            </div>
+          ) : (
+            <p className="text-xs text-amber-700">This person has no employment record, so ID number and cost code can&rsquo;t be set.</p>
+          )}
 
           <div className="rounded-lg border-2 border-slate-200 bg-slate-50 p-4 text-sm">
             <div className="flex justify-between">
@@ -1372,10 +1494,10 @@ function EditPayslipModal({
           </button>
           <button
             onClick={save}
-            disabled={update.isPending}
+            disabled={update.isPending || updateEmployee.isPending}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
           >
-            {update.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            {(update.isPending || updateEmployee.isPending) && <Loader2 className="h-4 w-4 animate-spin" />}
             Save Changes
           </button>
         </div>

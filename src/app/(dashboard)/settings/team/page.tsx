@@ -239,6 +239,9 @@ const NEW_EMPLOYEE = {
   bankName: "",
   bankAccount: "",
   taxNumber: "",
+  idNumber: "",
+  costCode: "",
+  paymentMethod: "EFT",
   annualLeave: "20",
   sickLeave: "12",
 };
@@ -282,6 +285,9 @@ function AddEmployeeForm({ onAdded }: { onAdded: () => void }) {
               bankName: f.bankName,
               bankAccount: f.bankAccount,
               taxNumber: f.taxNumber,
+              idNumber: f.idNumber,
+              costCode: f.costCode,
+              paymentMethod: f.paymentMethod,
               annualLeave: f.annualLeave,
               sickLeave: f.sickLeave,
             }
@@ -369,6 +375,15 @@ function AddEmployeeForm({ onAdded }: { onAdded: () => void }) {
           </Field>
           <Field label="Tax number" htmlFor="emp-tax">
             <input id="emp-tax" value={f.taxNumber} onChange={(e) => set({ taxNumber: e.target.value })} className={inputCls} />
+          </Field>
+          <Field label="ID number" htmlFor="emp-idno" hint="Printed on the salary advice.">
+            <input id="emp-idno" value={f.idNumber} onChange={(e) => set({ idNumber: e.target.value })} className={inputCls} />
+          </Field>
+          <Field label="Cost code" htmlFor="emp-cost" hint="Printed on the salary advice.">
+            <input id="emp-cost" value={f.costCode} onChange={(e) => set({ costCode: e.target.value })} placeholder="e.g. M2MGT710" className={inputCls} />
+          </Field>
+          <Field label="Method of payment" htmlFor="emp-paym">
+            <input id="emp-paym" value={f.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value })} placeholder="EFT" className={inputCls} />
           </Field>
           <Field label="Annual leave (days)" htmlFor="emp-annual">
             <input id="emp-annual" inputMode="decimal" value={f.annualLeave} onChange={(e) => set({ annualLeave: e.target.value })} className={inputCls} />

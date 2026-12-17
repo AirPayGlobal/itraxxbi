@@ -287,6 +287,11 @@ export type EmployeeRow = Timestamps & {
   bank_name: string | null;
   bank_account: string | null;
   tax_number: string | null;
+  /** National ID number, printed on the salary advice. */
+  id_number: string | null;
+  cost_code: string | null;
+  /** Method of payment on the salary advice, e.g. "EFT". */
+  payment_method: string;
   emergency_contact: string | null;
   emergency_phone: string | null;
   annual_leave_balance: number;
@@ -449,6 +454,15 @@ export type CompanySettingsRow = {
   currency: string | null;
   timezone: string | null;
   logo_url: string | null;
+  /** Letterhead printed on payslips (the employing entity). */
+  payslip_employer_name: string | null;
+  payslip_reg_number: string | null;
+  payslip_postal_address: string | null;
+  payslip_physical_address: string | null;
+  payslip_phone: string | null;
+  payslip_fax: string | null;
+  payslip_email: string | null;
+  payslip_logo_url: string | null;
   updated_at: string;
 };
 
@@ -495,6 +509,15 @@ export type PayslipRow = Timestamps & {
   sent_at: string | null;
   viewed_at: string | null;
   created_by_id: string | null;
+  /** Non-amount details for the salary advice: overtime hours per line, loan balance due. */
+  meta: PayslipMeta;
+};
+
+export type PayslipMeta = {
+  /** Hours worked per earnings line, keyed like `allowances` (e.g. { overtime_15: 6 }). */
+  hours?: Record<string, number>;
+  /** Outstanding loan balance shown for information; not deducted. */
+  loan_balance?: number;
 };
 
 export type DealStage = "lead" | "qualified" | "proposal" | "negotiation" | "closed_won" | "closed_lost";
@@ -680,7 +703,7 @@ export type Database = {
       assets: TableConfig<AssetRow, Insertable<AssetRow>, Partial<AssetRow>>;
       employees: TableConfig<
         EmployeeRow,
-        Insertable<EmployeeRow>,
+        Omit<Insertable<EmployeeRow>, "payment_method"> & { payment_method?: string },
         Partial<EmployeeRow>
       >;
       leave_requests: TableConfig<

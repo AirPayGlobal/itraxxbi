@@ -22,6 +22,9 @@ export type AddEmployeeBody = {
     bankName?: string;
     bankAccount?: string;
     taxNumber?: string;
+    idNumber?: string;
+    costCode?: string;
+    paymentMethod?: string;
     annualLeave?: number | string | null;
     sickLeave?: number | string | null;
   } | null;
@@ -84,6 +87,9 @@ export async function POST(request: NextRequest) {
       bank_name: text(emp.bankName),
       bank_account: text(emp.bankAccount),
       tax_number: text(emp.taxNumber),
+      id_number: text(emp.idNumber),
+      cost_code: text(emp.costCode),
+      payment_method: text(emp.paymentMethod) ?? "EFT",
       annual_leave_balance: annual ?? 20,
       sick_leave_balance: sick ?? 12,
     };
