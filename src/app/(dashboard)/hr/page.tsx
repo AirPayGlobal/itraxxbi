@@ -34,6 +34,7 @@ import type {
 } from "@/lib/supabase/database.types";
 import { useAuth } from "@/components/providers/session-provider";
 import { balanceColumn, countLeaveDays } from "@/lib/leave";
+import { EmployeeProfilePanel } from "@/components/hr/employee-profile-panel";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -130,6 +131,7 @@ export default function HRPage() {
   // Managers review others' leave; an admin may also review their own (there may be no one above them).
   const canReview = (lr: LeaveRequest) => isManager && (lr.user_id !== me?.id || me?.role === "ADMIN");
   const [reviewing, setReviewing] = useState<{ leave: EnrichedLeave; decision: LeaveStatus } | null>(null);
+  const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<"leave" | "directory">("leave");
   const [leaveStatusFilter, setLeaveStatusFilter] = useState<string>("All");
@@ -469,9 +471,20 @@ export default function HRPage() {
                               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700">
                                 {getInitials(lr.employeeName)}
                               </span>
-                              <span className="font-medium text-gray-900">
-                                {lr.employeeName}
-                              </span>
+                              {(() => {
+                                const emp = employees.find((e) => e.user_id === lr.user_id);
+                                return emp ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedEmpId(emp.id)}
+                                    className="font-medium text-blue-700 hover:underline"
+                                  >
+                                    {lr.employeeName}
+                                  </button>
+                                ) : (
+                                  <span className="font-medium text-gray-900">{lr.employeeName}</span>
+                                );
+                              })()}
                             </div>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3">
@@ -641,17 +654,25 @@ export default function HRPage() {
                       filteredEmployees.map((emp) => (
                         <tr
                           key={emp.id}
-                          className="transition-colors hover:bg-gray-50/70"
+                          onClick={() => setSelectedEmpId(emp.id)}
+                          className="cursor-pointer transition-colors hover:bg-blue-50/50"
                         >
                           <td className="whitespace-nowrap px-4 py-3">
-                            <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedEmpId(emp.id);
+                              }}
+                              className="flex items-center gap-2 text-left"
+                            >
                               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700">
                                 {getInitials(emp.name)}
                               </span>
-                              <span className="font-medium text-gray-900">
+                              <span className="font-medium text-blue-700 hover:underline">
                                 {emp.name}
                               </span>
-                            </div>
+                            </button>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3">
                             <span className="font-mono text-xs text-gray-600">
@@ -1039,6 +1060,23 @@ export default function HRPage() {
           </div>
         </div>
       )}
+
+      {(() => {
+        const emp = enrichedEmployees.find((e) => e.id === selectedEmpId);
+        if (!emp) return null;
+        return (
+          <EmployeeProfilePanel
+            employee={emp}
+            name={emp.name}
+            leave={leaveRequests.filter((lr) => lr.user_id === emp.user_id)}
+            canManage={isManager}
+            canSeePay={isManager || emp.user_id === me?.id}
+            canReview={canReview}
+            onReview={(lr, decision) => setReviewing({ leave: { ...lr, employeeName: emp.name }, decision })}
+            onClose={() => setSelectedEmpId(null)}
+          />
+        );
+      })()}
 
       {reviewing && (
         <ReviewLeaveModal
