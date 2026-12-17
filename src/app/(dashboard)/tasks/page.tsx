@@ -19,15 +19,16 @@ import {
   FolderKanban,
   LayoutGrid,
   LayoutList,
-  CircleDot,
   Loader2,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { TaskDetail } from "@/components/work/task-detail";
+import { useAllMilestones, useStaff } from "@/lib/hooks/use-work";
+import { TASK_STATUSES, taskStatusColor, taskStatusLabel } from "@/lib/work";
 import {
   cn,
-  getStatusColor,
   getPriorityColor,
   formatDate,
-  formatDateTime,
 } from "@/lib/utils";
 import {
   useTasks,
@@ -44,25 +45,12 @@ import type { TaskStatus, Priority } from "@/lib/supabase/database.types";
 // Constants
 // ---------------------------------------------------------------------------
 
-const STATUS_OPTIONS = [
-  "All",
-  "TODO",
-  "IN_PROGRESS",
-  "REVIEW",
-  "DONE",
-  "CANCELLED",
-] as const;
+const STATUS_OPTIONS = ["All", ...TASK_STATUSES.map((s) => s.key)] as const;
 
 const PRIORITY_OPTIONS = ["All", "LOW", "MEDIUM", "HIGH", "URGENT"] as const;
 
 const KANBAN_COLUMNS: { key: Task["status"]; label: string; color: string }[] =
-  [
-    { key: "TODO", label: "To Do", color: "border-t-gray-400" },
-    { key: "IN_PROGRESS", label: "In Progress", color: "border-t-blue-500" },
-    { key: "REVIEW", label: "In Review", color: "border-t-yellow-500" },
-    { key: "DONE", label: "Done", color: "border-t-green-500" },
-    { key: "CANCELLED", label: "Cancelled", color: "border-t-red-500" },
-  ];
+  TASK_STATUSES.map((s) => ({ key: s.key, label: s.label, color: s.column }));
 
 type TaskFormData = {
   title: string;
@@ -71,6 +59,13 @@ type TaskFormData = {
   priority: Priority;
   due_date: string;
   project_id: string;
+  assignee_id: string;
+  milestone_id: string;
+  acceptance_required: boolean;
+  acceptance_criteria: string;
+  estimated_hours: string;
+  complexity: string;
+  due_date_change_reason: string;
 };
 
 const emptyForm: TaskFormData = {
@@ -80,6 +75,13 @@ const emptyForm: TaskFormData = {
   priority: "MEDIUM",
   due_date: "",
   project_id: "",
+  assignee_id: "",
+  milestone_id: "",
+  acceptance_required: false,
+  acceptance_criteria: "",
+  estimated_hours: "",
+  complexity: "",
+  due_date_change_reason: "",
 };
 
 // ---------------------------------------------------------------------------
@@ -123,6 +125,9 @@ export default function TasksPage() {
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
   const deleteTask = useDeleteTask();
+  const { data: staff = [] } = useStaff();
+  const { data: allMilestones = [] } = useAllMilestones();
+  const router = useRouter();
 
   // View mode
   const [viewMode, setViewMode] = useState<"table" | "board">("table");
@@ -185,7 +190,14 @@ export default function TasksPage() {
       HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
     >
   ) {
-    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    const { name, value } = e.target;
+    const checked = (e.target as HTMLInputElement).checked;
+    setFormData((prev) => ({
+      ...prev,
+      [name]: (e.target as HTMLInputElement).type === "checkbox" ? checked : value,
+      // A milestone belongs to one project.
+      ...(name === "project_id" ? { milestone_id: "" } : {}),
+    }));
   }
 
   function closeModal() {
@@ -207,8 +219,15 @@ export default function TasksPage() {
       description: task.description ?? "",
       status: task.status,
       priority: task.priority,
-      due_date: task.due_date ?? "",
+      due_date: task.due_date?.slice(0, 10) ?? "",
       project_id: task.project_id ?? "",
+      assignee_id: task.assignee_id ?? "",
+      milestone_id: task.milestone_id ?? "",
+      acceptance_required: !!task.acceptance_required,
+      acceptance_criteria: task.acceptance_criteria ?? "",
+      estimated_hours: task.estimated_hours != null ? String(task.estimated_hours) : "",
+      complexity: task.complexity != null ? String(task.complexity) : "",
+      due_date_change_reason: "",
     });
     setSelectedTask(null);
     setShowModal(true);
@@ -223,8 +242,18 @@ export default function TasksPage() {
       priority: formData.priority,
       due_date: formData.due_date || null,
       project_id: formData.project_id || null,
-      // assignee_id: left unset — no members hook available yet (TODO)
+      assignee_id: formData.assignee_id || null,
+      milestone_id: formData.milestone_id || null,
+      acceptance_required: formData.acceptance_required,
+      acceptance_criteria: formData.acceptance_criteria.trim() || null,
+      estimated_hours: formData.estimated_hours ? Number(formData.estimated_hours) : null,
+      complexity: formData.complexity ? Number(formData.complexity) : null,
     };
+    if (editingTask) {
+      // Status changes that need a reason go through the task drawer's actions.
+      if (formData.status === editingTask.status) delete payload.status;
+      if (dueChanged) payload.due_date_change_reason = formData.due_date_change_reason.trim();
+    }
     try {
       if (editingTask) {
         await updateTask.mutateAsync({ id: editingTask.id, ...payload });
@@ -248,20 +277,11 @@ export default function TasksPage() {
     }
   }
 
-  async function handleMarkDone(task: Task) {
-    try {
-      await updateTask.mutateAsync({
-        id: task.id,
-        status: "DONE",
-        completed_at: new Date().toISOString(),
-      });
-      setSelectedTask(null);
-    } catch {
-      // handled in hook
-    }
-  }
-
   const isSaving = createTask.isPending || updateTask.isPending;
+  const dueChanged =
+    !!editingTask?.due_date && (formData.due_date || "") !== (editingTask.due_date?.slice(0, 10) ?? "");
+  const projectMilestones = allMilestones.filter((m) => m.project_id === formData.project_id);
+  const staffName = (id: string | null) => (id ? staff.find((p) => p.id === id)?.name ?? "—" : "Unassigned");
 
   // -----------------------------------------------------------------------
   // Render
@@ -427,7 +447,7 @@ export default function TasksPage() {
                 >
                   {STATUS_OPTIONS.map((s) => (
                     <option key={s} value={s}>
-                      {s === "All" ? "All Statuses" : formatLabel(s)}
+                      {s === "All" ? "All Statuses" : taskStatusLabel(s)}
                     </option>
                   ))}
                 </select>
@@ -556,8 +576,15 @@ export default function TasksPage() {
 
                             {/* Title */}
                             <td className="max-w-[260px] px-4 py-3">
-                              <div className="truncate font-medium text-gray-800">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedTask(task)}
+                                className="block max-w-full truncate text-left font-medium text-gray-800 hover:text-blue-600"
+                              >
                                 {task.title}
+                              </button>
+                              <div className="mt-0.5 truncate text-xs text-gray-500">
+                                {staffName(task.assignee_id)}
                               </div>
                               {task.description && (
                                 <div className="mt-0.5 truncate text-xs text-gray-400">
@@ -581,10 +608,10 @@ export default function TasksPage() {
                               <span
                                 className={cn(
                                   "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium",
-                                  getStatusColor(task.status)
+                                  taskStatusColor(task.status)
                                 )}
                               >
-                                {formatLabel(task.status)}
+                                {taskStatusLabel(task.status)}
                               </span>
                             </td>
 
@@ -785,172 +812,15 @@ export default function TasksPage() {
 
       {/* ---- Task Detail Drawer ---- */}
       {selectedTask && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          {/* Backdrop */}
-          <div
-            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-            onClick={() => setSelectedTask(null)}
-          />
-
-          {/* Drawer content */}
-          <div className="relative mx-4 max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
-            {/* Header */}
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-white px-6 py-4">
-              <div className="flex items-center gap-3">
-                <span className="rounded-lg bg-blue-50 px-2.5 py-1 font-mono text-sm font-bold text-blue-700">
-                  {shortId(selectedTask.id)}
-                </span>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium",
-                      getStatusColor(selectedTask.status)
-                    )}
-                  >
-                    {formatLabel(selectedTask.status)}
-                  </span>
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
-                      getPriorityColor(selectedTask.priority)
-                    )}
-                  >
-                    <Flag
-                      className={cn(
-                        "h-3 w-3",
-                        getPriorityIcon(selectedTask.priority)
-                      )}
-                    />
-                    {formatLabel(selectedTask.priority)}
-                  </span>
-                  {selectedTask.is_recurring && (
-                    <span className="inline-flex items-center rounded-full bg-purple-50 px-2.5 py-0.5 text-xs font-medium text-purple-700">
-                      Recurring
-                    </span>
-                  )}
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedTask(null)}
-                className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Body */}
-            <div className="px-6 py-5">
-              <h2 className="mb-2 text-lg font-bold text-gray-900">
-                {selectedTask.title}
-              </h2>
-              <p className="mb-6 text-sm leading-relaxed text-gray-600">
-                {selectedTask.description ?? "No description provided."}
-              </p>
-
-              {/* Metadata grid */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* Project */}
-                <div className="rounded-lg bg-gray-50 p-3.5">
-                  <p className="mb-1 text-xs font-medium text-gray-500">
-                    Project
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <FolderKanban className="h-4 w-4 text-gray-400" />
-                    <span className="text-sm font-medium text-gray-800">
-                      {projectName(selectedTask.project_id)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Due Date */}
-                <div className="rounded-lg bg-gray-50 p-3.5">
-                  <p className="mb-1 text-xs font-medium text-gray-500">
-                    Due Date
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-gray-400" />
-                    <span
-                      className={cn(
-                        "text-sm font-medium",
-                        isOverdue(selectedTask.due_date, selectedTask.status)
-                          ? "text-red-600"
-                          : "text-gray-800"
-                      )}
-                    >
-                      {selectedTask.due_date
-                        ? formatDate(selectedTask.due_date)
-                        : "—"}
-                      {isOverdue(
-                        selectedTask.due_date,
-                        selectedTask.status
-                      ) && (
-                        <span className="ml-2 inline-flex items-center rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-700">
-                          Overdue
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Created */}
-                <div className="rounded-lg bg-gray-50 p-3.5">
-                  <p className="mb-1 text-xs font-medium text-gray-500">
-                    Created
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <CircleDot className="h-4 w-4 text-gray-400" />
-                    <span className="text-sm font-medium text-gray-800">
-                      {formatDateTime(selectedTask.created_at)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Completed */}
-                {selectedTask.completed_at && (
-                  <div className="rounded-lg bg-gray-50 p-3.5">
-                    <p className="mb-1 text-xs font-medium text-gray-500">
-                      Completed
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-green-500" />
-                      <span className="text-sm font-medium text-gray-800">
-                        {formatDateTime(selectedTask.completed_at)}
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Footer */}
-            <div className="flex items-center justify-end gap-3 border-t border-gray-200 px-6 py-4">
-              <button
-                onClick={() => handleDelete(selectedTask)}
-                className="mr-auto inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-600 shadow-sm transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete
-              </button>
-              {selectedTask.status !== "DONE" && (
-                <button
-                  onClick={() => handleMarkDone(selectedTask)}
-                  disabled={updateTask.isPending}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-green-200 bg-white px-4 py-2 text-sm font-medium text-green-700 shadow-sm transition-colors hover:bg-green-50 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 disabled:opacity-50"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Mark Done
-                </button>
-              )}
-              <button
-                onClick={() => openEdit(selectedTask)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Edit Task
-              </button>
-            </div>
-          </div>
-        </div>
+        <TaskDetail
+          taskId={selectedTask.id}
+          onClose={() => setSelectedTask(null)}
+          onEdit={(t) => openEdit(t)}
+          onOpen={(type, id) => {
+            if (type === "ticket") router.push(`/tickets?ticket=${id}`);
+            else setSelectedTask(tasks.find((t) => t.id === id) ?? ({ id } as Task));
+          }}
+        />
       )}
 
       {/* ---- New / Edit Task Modal ---- */}
@@ -1031,11 +901,15 @@ export default function TasksPage() {
                       onChange={handleFormChange}
                       className="w-full appearance-none rounded-lg border border-gray-300 bg-white px-3 py-2 pr-9 text-sm text-gray-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     >
-                      <option value="TODO">To Do</option>
-                      <option value="IN_PROGRESS">In Progress</option>
-                      <option value="REVIEW">In Review</option>
-                      <option value="DONE">Done</option>
-                      <option value="CANCELLED">Cancelled</option>
+                      {TASK_STATUSES.filter(
+                        (o) =>
+                          ["BACKLOG", "TODO", "IN_PROGRESS", "REVIEW", "DONE"].includes(o.key) ||
+                          o.key === editingTask?.status
+                      ).map((o) => (
+                        <option key={o.key} value={o.key}>
+                          {o.label}
+                        </option>
+                      ))}
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                   </div>
@@ -1098,6 +972,55 @@ export default function TasksPage() {
                     onChange={handleFormChange}
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
+                </div>
+              </div>
+
+              <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-gray-700">Owner</label>
+                  <select name="assignee_id" value={formData.assignee_id} onChange={handleFormChange} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
+                    <option value="">Unassigned</option>
+                    {staff.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-gray-700">Milestone</label>
+                  <select name="milestone_id" value={formData.milestone_id} onChange={handleFormChange} disabled={!formData.project_id} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:bg-gray-50">
+                    <option value="">{formData.project_id ? "No milestone" : "Choose a project first"}</option>
+                    {projectMilestones.map((m) => (
+                      <option key={m.id} value={m.id}>{m.title}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-gray-700">Estimated effort (hours)</label>
+                  <input type="number" min="0" step="0.5" name="estimated_hours" value={formData.estimated_hours} onChange={handleFormChange} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-gray-700">Complexity</label>
+                  <select name="complexity" value={formData.complexity} onChange={handleFormChange} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
+                    <option value="">Not set</option>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>{n} — {["Trivial", "Simple", "Moderate", "Complex", "Very complex"][n - 1]}</option>
+                    ))}
+                  </select>
+                </div>
+                {dueChanged && (
+                  <div className="sm:col-span-2">
+                    <label className="mb-1.5 block text-sm font-medium text-gray-700">Reason for changing the deadline <span className="text-red-500">*</span></label>
+                    <input type="text" name="due_date_change_reason" required value={formData.due_date_change_reason} onChange={handleFormChange} placeholder="Recorded in the task history; the original deadline stays visible" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                  </div>
+                )}
+                <div className="sm:col-span-2">
+                  <label className="flex items-center gap-2 text-sm text-gray-700">
+                    <input type="checkbox" name="acceptance_required" checked={formData.acceptance_required} onChange={handleFormChange} />
+                    Needs acceptance — the owner submits it, and you (or a manager) accept it before it counts as done
+                  </label>
+                  {formData.acceptance_required && (
+                    <textarea name="acceptance_criteria" rows={2} value={formData.acceptance_criteria} onChange={handleFormChange} placeholder="Acceptance criteria: what must be true for this to be accepted?" className="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                  )}
                 </div>
               </div>
 

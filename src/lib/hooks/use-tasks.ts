@@ -24,6 +24,16 @@ export type TaskInput = {
   start_date?: string | null;
   assignee_id?: string | null;
   project_id?: string | null;
+  milestone_id?: string | null;
+  parent_id?: string | null;
+  acceptance_required?: boolean;
+  acceptance_criteria?: string | null;
+  estimated_hours?: number | null;
+  complexity?: number | null;
+  due_date_change_reason?: string | null;
+  blocked_reason?: string | null;
+  blocker_type?: "INTERNAL" | "EXTERNAL" | null;
+  cancel_reason?: string | null;
 };
 
 async function currentUserId(): Promise<string> {
@@ -44,6 +54,25 @@ export function useTasks() {
       return data ?? [];
     },
   });
+}
+
+export function useTask(id: string | null) {
+  return useQuery({
+    queryKey: [...KEY, "one", id],
+    enabled: !!id,
+    queryFn: async (): Promise<Task | null> => {
+      const { data, error } = await supabase.from("tasks").select("*").eq("id", id!).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+function invalidateTaskViews(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: KEY });
+  qc.invalidateQueries({ queryKey: ["my_work"] });
+  qc.invalidateQueries({ queryKey: ["work_links"] });
+  qc.invalidateQueries({ queryKey: ["work_events"] });
 }
 
 export function useProjectsLite() {
@@ -80,7 +109,7 @@ export function useCreateTask() {
       return data;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: KEY });
+      invalidateTaskViews(qc);
       toast.success("Task created");
     },
     onError: (e: Error) => toast.error(e.message || "Failed to create task"),
@@ -104,7 +133,7 @@ export function useUpdateTask() {
       return data;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: KEY });
+      invalidateTaskViews(qc);
       toast.success("Task updated");
     },
     onError: (e: Error) => toast.error(e.message || "Failed to update task"),

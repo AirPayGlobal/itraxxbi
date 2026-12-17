@@ -29,6 +29,8 @@ export type TicketInput = {
   status?: TicketStatus;
   customer_id?: string | null;
   assigned_to_id?: string | null;
+  pause_reason?: string | null;
+  merged_into_id?: string | null;
 };
 
 function ticketNumber(): string {
@@ -127,6 +129,9 @@ export function useUpdateTicket() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: KEY });
+      qc.invalidateQueries({ queryKey: ["work_events"] });
+      qc.invalidateQueries({ queryKey: ["work_links"] });
+      qc.invalidateQueries({ queryKey: ["my_work"] });
     },
     onError: (e: Error) => toast.error(e.message || "Failed to update ticket"),
   });
