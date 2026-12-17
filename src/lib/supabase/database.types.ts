@@ -5,7 +5,15 @@
 // tasks, job_cards, invoices, invoice_items, payments, tickets, ticket_comments.
 
 export type UserRole = "ADMIN" | "MANAGER" | "TECHNICIAN" | "STAFF" | "VIEWER" | "CLIENT";
-export type TaskStatus = "TODO" | "IN_PROGRESS" | "REVIEW" | "DONE" | "CANCELLED";
+export type TaskStatus =
+  | "BACKLOG"
+  | "TODO"
+  | "IN_PROGRESS"
+  | "BLOCKED"
+  | "REVIEW"
+  | "DONE"
+  | "CANCELLED"
+  | "REOPENED";
 export type ProjectStatus =
   | "PLANNING"
   | "ACTIVE"
@@ -45,6 +53,7 @@ export type PaymentMethod =
 export type TicketStatus =
   | "OPEN"
   | "IN_PROGRESS"
+  | "WAITING"
   | "RESOLVED"
   | "CLOSED"
   | "REOPENED";
@@ -116,6 +125,23 @@ export type TaskRow = Timestamps & {
   created_by_id: string;
   project_id: string | null;
   parent_id: string | null;
+  // Work management (spec v2 section 21)
+  original_due_date: string | null;
+  due_date_change_reason: string | null;
+  acceptance_required?: boolean;
+  acceptance_criteria: string | null;
+  submitted_at: string | null;
+  accepted_at: string | null;
+  accepted_by_id: string | null;
+  blocked_reason: string | null;
+  blocker_type: "INTERNAL" | "EXTERNAL" | null;
+  blocked_since: string | null;
+  cancel_reason: string | null;
+  estimated_hours: number | null;
+  complexity: number | null;
+  milestone_id: string | null;
+  reopened_count?: number;
+  is_demo?: boolean;
 }
 
 export type JobCardRow = Timestamps & {
@@ -194,7 +220,88 @@ export type TicketRow = Timestamps & {
   assigned_to_id: string | null;
   created_by_id: string | null;
   resolved_at: string | null;
+  // SLA clock and lineage (spec v2 section 21)
+  sla_policy_id: string | null;
+  sla_ack_due_at: string | null;
+  sla_resolve_due_at: string | null;
+  first_response_at: string | null;
+  sla_paused_at: string | null;
+  sla_paused_seconds?: number;
+  pause_reason: string | null;
+  first_resolved_at: string | null;
+  closed_at: string | null;
+  reopened_count?: number;
+  last_reopened_at: string | null;
+  merged_into_id: string | null;
+  is_demo?: boolean;
 }
+
+export type WorkItemType = "task" | "ticket";
+export type WorkLinkType = "RESOLVES" | "RELATES_TO" | "BLOCKS" | "FOLLOW_UP" | "DUPLICATE_OF";
+
+export type WorkItemLinkRow = {
+  id: string;
+  source_type: WorkItemType;
+  source_id: string;
+  target_type: WorkItemType;
+  target_id: string;
+  link_type: WorkLinkType;
+  required_for_resolution: boolean;
+  created_by_id: string | null;
+  created_at: string;
+  updated_at: string;
+  is_demo?: boolean;
+};
+
+export type WorkEventRow = {
+  id: string;
+  source_type: "task" | "ticket" | "milestone" | "job_card" | "inspection";
+  source_id: string;
+  event_type: string;
+  occurred_at: string;
+  recorded_at: string;
+  actor_id: string | null;
+  affected_owner_id: string | null;
+  old_value: Record<string, unknown> | null;
+  new_value: Record<string, unknown> | null;
+  reason: string | null;
+  schema_version: number;
+  correlation_id: string;
+  is_demo: boolean;
+};
+
+export type MilestoneStatus = "PLANNED" | "IN_PROGRESS" | "SUBMITTED" | "ACCEPTED" | "CANCELLED";
+
+export type ProjectMilestoneRow = Timestamps & {
+  id: string;
+  project_id: string;
+  title: string;
+  description: string | null;
+  acceptance_criteria: string | null;
+  owner_id: string | null;
+  weight: number;
+  due_date: string | null;
+  original_due_date: string | null;
+  status: MilestoneStatus;
+  accepted_at: string | null;
+  accepted_by_id: string | null;
+  sort_order: number;
+  created_by_id: string | null;
+  is_demo?: boolean;
+};
+
+export type SlaPolicyRow = {
+  id: string;
+  priority: TicketPriority;
+  ack_minutes: number;
+  resolve_minutes: number;
+  business_hours: boolean;
+  version: number;
+  effective_from: string;
+  active: boolean;
+  created_by_id: string | null;
+  created_at: string;
+};
 
 export type TicketCommentRow = {
   id: string;
@@ -701,6 +808,23 @@ export type Database = {
         Partial<PaymentRow>
       >;
       tickets: TableConfig<TicketRow, Insertable<TicketRow>, Partial<TicketRow>>;
+      work_item_links: TableConfig<
+        WorkItemLinkRow,
+        Pick<WorkItemLinkRow, "source_type" | "source_id" | "target_type" | "target_id" | "link_type"> &
+          Partial<Pick<WorkItemLinkRow, "required_for_resolution">>,
+        Partial<Pick<WorkItemLinkRow, "required_for_resolution" | "link_type">>
+      >;
+      work_events: TableConfig<WorkEventRow, never, never>;
+      project_milestones: TableConfig<
+        ProjectMilestoneRow,
+        Pick<ProjectMilestoneRow, "project_id" | "title"> & Partial<Omit<ProjectMilestoneRow, "id" | "project_id" | "title">>,
+        Partial<ProjectMilestoneRow>
+      >;
+      sla_policies: TableConfig<
+        SlaPolicyRow,
+        Pick<SlaPolicyRow, "priority" | "ack_minutes" | "resolve_minutes"> & Partial<SlaPolicyRow>,
+        Partial<SlaPolicyRow>
+      >;
       ticket_comments: TableConfig<
         TicketCommentRow,
         Omit<TicketCommentRow, "id" | "created_at"> & { created_at?: string },

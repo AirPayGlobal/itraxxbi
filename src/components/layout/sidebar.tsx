@@ -31,10 +31,12 @@ import {
   FolderKanban,
   ShieldCheck,
   ClipboardCheck,
+  ListChecks,
 } from "lucide-react";
 
 const navigationItems = [
   { label: "Dashboard", href: "/", icon: Home },
+  { label: "My Work", href: "/my-work", icon: ListChecks },
   { label: "Projects", href: "/projects", icon: FolderKanban },
   { label: "Tasks", href: "/tasks", icon: CheckSquare },
   { label: "Job Cards", href: "/jobcards", icon: Wrench },

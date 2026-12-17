@@ -28,6 +28,9 @@ import {
   type ProjectInput,
 } from "@/lib/hooks/use-projects";
 import { useTasks, type Task } from "@/lib/hooks/use-tasks";
+import { useAllMilestones } from "@/lib/hooks/use-work";
+import { projectHealth, HEALTH_LABELS } from "@/lib/work";
+import { MilestonesPanel } from "@/components/work/milestones-panel";
 import type { ProjectStatus, TaskStatus } from "@/lib/supabase/database.types";
 
 // ---------------------------------------------------------------------------
@@ -83,11 +86,14 @@ function taskProgress(status: TaskStatus): number {
 
 function getTaskBarColor(status: TaskStatus): string {
   const map: Record<TaskStatus, string> = {
+    BACKLOG: "bg-slate-200",
     TODO: "bg-gray-300",
     IN_PROGRESS: "bg-blue-500",
+    BLOCKED: "bg-orange-500",
     REVIEW: "bg-yellow-500",
     DONE: "bg-green-500",
     CANCELLED: "bg-rose-300",
+    REOPENED: "bg-purple-400",
   };
   return map[status];
 }
@@ -323,6 +329,8 @@ export default function ProjectsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState<ProjectInput>(emptyForm);
+
+  const { data: allMilestones = [] } = useAllMilestones();
 
   // Group tasks by project once.
   const tasksByProject = useMemo(() => {
@@ -586,7 +594,12 @@ export default function ProjectsPage() {
           {filteredProjects.map((project) => {
             const tasks = tasksByProject.get(project.id) ?? [];
             const range = projectRange(project, tasks);
-            const progress = projectProgress(tasks);
+            const health = projectHealth(
+              allMilestones.filter((m) => m.project_id === project.id),
+              allTasks.filter((t) => t.project_id === project.id)
+            );
+            // Weighted milestone progress when there are milestones, else accepted leaf tasks.
+            const progress = Math.round(health.milestoneProgress ?? health.taskProgress ?? projectProgress(tasks));
             const isExpanded = expandedProject === project.id;
             const doneTasks = tasks.filter((t) => t.status === "DONE").length;
 
@@ -619,6 +632,12 @@ export default function ProjectsPage() {
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           {doneTasks}/{tasks.length} tasks
                         </span>
+                        <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", HEALTH_LABELS[health.status].color)}>
+                          {HEALTH_LABELS[health.status].label}
+                        </span>
+                        {health.overdueMilestones > 0 && <span className="text-xs text-red-600">{health.overdueMilestones} milestone(s) overdue</span>}
+                        {health.overdueTasks > 0 && <span className="text-xs text-red-600">{health.overdueTasks} task(s) overdue</span>}
+                        {health.blockedTasks > 0 && <span className="text-xs text-orange-600">{health.blockedTasks} blocked</span>}
                       </div>
                     </div>
 
@@ -650,7 +669,9 @@ export default function ProjectsPage() {
 
                   <div className="mt-4">
                     <div className="mb-1 flex items-center justify-between text-xs">
-                      <span className="text-gray-500">Overall progress</span>
+                      <span className="text-gray-500">
+                        {health.milestoneProgress !== null ? "Progress (accepted milestone weight)" : "Progress (completed tasks)"}
+                      </span>
                       <span className="font-medium text-gray-700">
                         {progress}%
                       </span>
@@ -688,6 +709,7 @@ export default function ProjectsPage() {
 
                 {isExpanded && (
                   <div className="border-t border-gray-100 p-5">
+                    <MilestonesPanel projectId={project.id} />
                     {viewMode === "gantt" ? (
                       <GanttChartView tasks={tasks} range={range} />
                     ) : tasks.length === 0 ? (

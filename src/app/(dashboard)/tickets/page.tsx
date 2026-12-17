@@ -29,7 +29,16 @@ import {
   LayoutGrid,
   AlertTriangle,
   Trash2,
+  PauseCircle,
+  PlayCircle,
+  GitMerge,
+  UserCog,
 } from "lucide-react";
+import { LinkedWorkPanel } from "@/components/work/linked-work-panel";
+import { ActivityTimeline } from "@/components/work/activity-timeline";
+import { SlaBadge } from "@/components/work/sla-badge";
+import { TaskDetail } from "@/components/work/task-detail";
+import { useStaff } from "@/lib/hooks/use-work";
 import {
   cn,
   getPriorityColor,
@@ -84,6 +93,7 @@ const categoryColors: Record<TicketCategory, string> = {
 const statusIcons: Record<TicketStatus, React.ReactNode> = {
   OPEN: <CircleDot className="h-4 w-4 text-blue-500" />,
   IN_PROGRESS: <Loader2 className="h-4 w-4 text-amber-500 animate-spin" />,
+  WAITING: <PauseCircle className="h-4 w-4 text-slate-500" />,
   RESOLVED: <CheckCircle2 className="h-4 w-4 text-green-500" />,
   CLOSED: <XCircle className="h-4 w-4 text-gray-400" />,
   REOPENED: <RotateCcw className="h-4 w-4 text-orange-500" />,
@@ -92,6 +102,7 @@ const statusIcons: Record<TicketStatus, React.ReactNode> = {
 const statusLabels: Record<TicketStatus, string> = {
   OPEN: "Open",
   IN_PROGRESS: "In Progress",
+  WAITING: "Waiting (SLA paused)",
   RESOLVED: "Resolved",
   CLOSED: "Closed",
   REOPENED: "Reopened",
@@ -100,6 +111,7 @@ const statusLabels: Record<TicketStatus, string> = {
 const ticketStatusColors: Record<TicketStatus, string> = {
   OPEN: "bg-blue-100 text-blue-800",
   IN_PROGRESS: "bg-amber-100 text-amber-800",
+  WAITING: "bg-slate-100 text-slate-700",
   RESOLVED: "bg-green-100 text-green-800",
   CLOSED: "bg-gray-100 text-gray-800",
   REOPENED: "bg-orange-100 text-orange-800",
@@ -108,6 +120,7 @@ const ticketStatusColors: Record<TicketStatus, string> = {
 const statusOptions: TicketStatus[] = [
   "OPEN",
   "IN_PROGRESS",
+  "WAITING",
   "RESOLVED",
   "CLOSED",
   "REOPENED",
@@ -434,11 +447,18 @@ function TicketDetail({
 }: {
   ticket: Ticket;
   onBack: () => void;
-  onUpdateStatus: (status: TicketStatus) => void;
+  onUpdateStatus: (status: TicketStatus | null, extra?: Partial<TicketInput>) => void;
   onDelete: () => void;
   updating: boolean;
 }) {
   const [reply, setReply] = useState("");
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState<"pause" | "merge" | null>(null);
+  const [promptText, setPromptText] = useState("");
+  const { data: staff = [] } = useStaff();
+  const { data: allTickets = [] } = useTickets();
+  const mergeTargets = allTickets.filter((t) => t.id !== ticket.id && !t.merged_into_id);
+  const mergedInto = ticket.merged_into_id ? allTickets.find((t) => t.id === ticket.merged_into_id) : null;
   const { data: comments = [] } = useTicketComments(ticket.id);
   const addComment = useAddTicketComment();
 
@@ -500,7 +520,22 @@ function TicketDetail({
         </div>
 
         {/* Status Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {(ticket.status === "OPEN" || ticket.status === "REOPENED") && (
+            <button onClick={() => onUpdateStatus("IN_PROGRESS")} disabled={updating} className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300">
+              <PlayCircle className="h-3.5 w-3.5" /> Start work
+            </button>
+          )}
+          {ticket.status !== "WAITING" && ticket.status !== "RESOLVED" && ticket.status !== "CLOSED" && (
+            <button onClick={() => { setPrompt("pause"); setPromptText(""); }} disabled={updating} className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300">
+              <PauseCircle className="h-3.5 w-3.5" /> Waiting on customer / third party
+            </button>
+          )}
+          {ticket.status === "WAITING" && (
+            <button onClick={() => onUpdateStatus("IN_PROGRESS")} disabled={updating} className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300">
+              <PlayCircle className="h-3.5 w-3.5" /> Resume (restart SLA clock)
+            </button>
+          )}
           {ticket.status !== "RESOLVED" && ticket.status !== "CLOSED" && (
             <button
               onClick={() => onUpdateStatus("RESOLVED")}
@@ -520,6 +555,16 @@ function TicketDetail({
               Close Ticket
             </button>
           )}
+          {(ticket.status === "RESOLVED" || ticket.status === "CLOSED") && !ticket.merged_into_id && (
+            <button onClick={() => onUpdateStatus("REOPENED")} disabled={updating} className="flex items-center gap-1.5 rounded-lg border border-orange-200 px-3 py-1.5 text-xs font-medium text-orange-700 hover:bg-orange-50 disabled:opacity-50">
+              <RotateCcw className="h-3.5 w-3.5" /> Reopen
+            </button>
+          )}
+          {!ticket.merged_into_id && ticket.status !== "CLOSED" && (
+            <button onClick={() => { setPrompt("merge"); setPromptText(""); }} className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300">
+              <GitMerge className="h-3.5 w-3.5" /> Merge into…
+            </button>
+          )}
           <button
             onClick={onDelete}
             className="flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-red-900/50"
@@ -529,6 +574,54 @@ function TicketDetail({
           </button>
         </div>
       </div>
+
+      {prompt && (
+        <div className="mb-6 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/50">
+          {prompt === "pause" ? (
+            <>
+              <p className="text-sm font-medium text-slate-800 dark:text-white">Pause the SLA clock</p>
+              <p className="text-xs text-slate-500">Only pause for a documented reason outside your control. The pause is recorded and the targets move out by the paused time.</p>
+              <input className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" placeholder="e.g. Waiting on the customer to bring the vehicle in" value={promptText} onChange={(e) => setPromptText(e.target.value)} autoFocus />
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-medium text-slate-800 dark:text-white">Merge this ticket into the canonical ticket</p>
+              <p className="text-xs text-slate-500">This ticket is closed as a duplicate and points to the other one. History and links are kept, and the case counts once.</p>
+              <select className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" value={promptText} onChange={(e) => setPromptText(e.target.value)}>
+                <option value="">Choose a ticket…</option>
+                {mergeTargets.map((t) => (
+                  <option key={t.id} value={t.id}>{t.ticket_number} · {t.subject}</option>
+                ))}
+              </select>
+            </>
+          )}
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setPrompt(null)} className="rounded-lg px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100">Cancel</button>
+            <button
+              disabled={!promptText.trim() || updating}
+              onClick={() => {
+                if (prompt === "pause") onUpdateStatus("WAITING", { pause_reason: promptText.trim() });
+                else onUpdateStatus(null, { merged_into_id: promptText });
+                setPrompt(null);
+              }}
+              className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {prompt === "pause" ? "Pause SLA" : "Merge"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mergedInto && (
+        <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+          Merged into {mergedInto.ticket_number} · {mergedInto.subject}. Work and SLA are tracked on that ticket.
+        </div>
+      )}
+      {ticket.status === "WAITING" && ticket.pause_reason && (
+        <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+          SLA paused: {ticket.pause_reason}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content — 2 cols */}
@@ -542,6 +635,8 @@ function TicketDetail({
               {ticket.description}
             </p>
           </div>
+
+          <LinkedWorkPanel type="ticket" id={ticket.id} onOpen={(type, id) => (type === "task" ? setOpenTaskId(id) : undefined)} />
 
           {/* Conversation Thread */}
           <div className="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -627,10 +722,40 @@ function TicketDetail({
               </div>
             )}
           </div>
+
+          <ActivityTimeline type="ticket" id={ticket.id} />
         </div>
 
         {/* Sidebar — 1 col */}
         <div className="space-y-4">
+          {/* Owner and SLA */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+              <UserCog className="h-4 w-4" /> Owner and SLA
+            </h3>
+            <select
+              className="mb-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"
+              value={ticket.assigned_to_id ?? ""}
+              disabled={updating}
+              onChange={(e) => onUpdateStatus(null, { assigned_to_id: e.target.value || null })}
+            >
+              <option value="">Unassigned</option>
+              {staff.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            <div className="flex flex-col items-start gap-1.5">
+              <SlaBadge ticket={ticket} which="ack" />
+              <SlaBadge ticket={ticket} which="resolve" />
+            </div>
+            {ticket.sla_resolve_due_at && (
+              <p className="mt-2 text-[11px] text-slate-500">
+                Resolution target {formatDateTime(ticket.sla_resolve_due_at)}
+                {(ticket.sla_paused_seconds ?? 0) > 0 && ` (includes ${Math.round((ticket.sla_paused_seconds ?? 0) / 60)} min paused)`}
+                {(ticket.reopened_count ?? 0) > 0 && ` · reopened ${ticket.reopened_count}×`}
+              </p>
+            )}
+          </div>
           {/* Ticket Info */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <h3 className="mb-4 text-sm font-semibold text-slate-900 dark:text-white">
@@ -740,6 +865,9 @@ function TicketDetail({
           </div>
         </div>
       </div>
+      {openTaskId && (
+        <TaskDetail taskId={openTaskId} onClose={() => setOpenTaskId(null)} onOpen={(type, id) => (type === "task" ? setOpenTaskId(id) : undefined)} />
+      )}
     </motion.div>
   );
 }
@@ -764,7 +892,12 @@ export default function TicketsPage() {
   );
   const [showCreate, setShowCreate] = useState(false);
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
-  const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
+  // Selected ticket by id (a ?ticket= link opens it), so it always shows the latest data.
+  const [selectedId, setSelectedId] = useState<string | null>(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("ticket")
+  );
+  const selectedTicket = selectedId ? tickets.find((t) => t.id === selectedId) ?? null : null;
+  const setSelectedTicket = (t: Ticket | null) => setSelectedId(t?.id ?? null);
 
   const filteredTickets = useMemo(() => {
     const q = searchQuery.toLowerCase();
@@ -803,17 +936,16 @@ export default function TicketsPage() {
     };
   }, [tickets]);
 
-  async function handleUpdateStatus(status: TicketStatus) {
+  // The database sets resolution times, SLA pauses and reopen lineage, and refuses to resolve
+  // a ticket while required linked work is open (the hook shows its message).
+  async function handleUpdateStatus(status: TicketStatus | null, extra: Partial<TicketInput> = {}) {
     if (!selectedTicket) return;
-    const resolved_at =
-      status === "RESOLVED" ? new Date().toISOString() : undefined;
     try {
-      const updated = await updateTicket.mutateAsync({
+      await updateTicket.mutateAsync({
         id: selectedTicket.id,
-        status,
-        ...(resolved_at ? { resolved_at } : {}),
+        ...(status ? { status } : {}),
+        ...extra,
       });
-      setSelectedTicket(updated);
     } catch {
       // handled in hook
     }
