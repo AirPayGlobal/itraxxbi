@@ -45,6 +45,7 @@ import { useAuth } from "@/components/providers/session-provider";
 import { canAccessRoute } from "@/lib/role-access";
 import { useUpdateTask, useProjectsLite } from "@/lib/hooks/use-tasks";
 import { useCreateLeaveRequest } from "@/lib/hooks/use-hr";
+import { countLeaveDays } from "@/lib/leave";
 import { useCompanySettings } from "@/lib/hooks/use-company-settings";
 import { useMyPayslips, useMarkPayslipViewed, usePayslipFiles, type Payslip } from "@/lib/hooks/use-payslips";
 import { openRecordFile } from "@/lib/hooks/use-record-files";
@@ -191,18 +192,9 @@ function titleCase(s: string): string {
   return s.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** Weekdays between two "YYYY-MM-DD" dates, inclusive. */
+/** Working days between two "YYYY-MM-DD" dates, inclusive (weekends and Namibian public holidays excluded). */
 function workingDays(start: string, end: string): number {
-  if (!start || !end) return 0;
-  const s = new Date(`${start}T00:00:00`);
-  const e = new Date(`${end}T00:00:00`);
-  if (e < s) return 0;
-  let n = 0;
-  for (const d = new Date(s); d <= e; d.setDate(d.getDate() + 1)) {
-    const day = d.getDay();
-    if (day !== 0 && day !== 6) n++;
-  }
-  return n;
+  return countLeaveDays(start, end).days;
 }
 
 function initials(name: string): string {

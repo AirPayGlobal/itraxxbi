@@ -29,8 +29,11 @@ import {
 } from "@/lib/hooks/use-hr";
 import type {
   ContractType,
+  LeaveStatus,
   LeaveType,
 } from "@/lib/supabase/database.types";
+import { useAuth } from "@/components/providers/session-provider";
+import { balanceColumn, countLeaveDays } from "@/lib/leave";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -73,13 +76,6 @@ function getContractTypeBadgeColor(type: string): string {
     CONTRACTOR: "bg-gray-100 text-gray-800",
   };
   return map[type] || "bg-gray-100 text-gray-800";
-}
-
-function dayCount(startISO: string, endISO: string): number {
-  const start = new Date(startISO);
-  const end = new Date(endISO);
-  const diff = Math.abs(end.getTime() - start.getTime());
-  return Math.ceil(diff / (1000 * 60 * 60 * 24)) + 1;
 }
 
 function balanceColor(value: number, mid: number, low: number): string {
@@ -129,7 +125,11 @@ export default function HRPage() {
   } = useLeaveRequests();
   const createEmployee = useCreateEmployee();
   const createLeave = useCreateLeaveRequest();
-  const setLeaveStatus = useSetLeaveStatus();
+  const { profile: me } = useAuth();
+  const isManager = me?.role === "ADMIN" || me?.role === "MANAGER";
+  // Managers review others' leave; an admin may also review their own (there may be no one above them).
+  const canReview = (lr: LeaveRequest) => isManager && (lr.user_id !== me?.id || me?.role === "ADMIN");
+  const [reviewing, setReviewing] = useState<{ leave: EnrichedLeave; decision: LeaveStatus } | null>(null);
 
   const [activeTab, setActiveTab] = useState<"leave" | "directory">("leave");
   const [leaveStatusFilter, setLeaveStatusFilter] = useState<string>("All");
@@ -237,7 +237,7 @@ export default function HRPage() {
         leave_type: leaveForm.leave_type,
         start_date: leaveForm.start_date,
         end_date: leaveForm.end_date,
-        days: dayCount(leaveForm.start_date, leaveForm.end_date),
+        days: countLeaveDays(leaveForm.start_date, leaveForm.end_date).days,
         reason: leaveForm.reason || null,
       });
       setShowLeaveModal(false);
@@ -507,36 +507,35 @@ export default function HRPage() {
                             </span>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3">
-                            <div className="flex items-center justify-center gap-1">
-                              {lr.status === "PENDING" ? (
+                            <div className="flex items-center justify-center gap-2">
+                              {lr.status === "PENDING" && canReview(lr) ? (
                                 <>
                                   <button
-                                    title="Approve"
-                                    disabled={setLeaveStatus.isPending}
-                                    onClick={() =>
-                                      setLeaveStatus.mutate({
-                                        id: lr.id,
-                                        status: "APPROVED",
-                                      })
-                                    }
-                                    className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-green-50 hover:text-green-600 disabled:opacity-50"
+                                    onClick={() => setReviewing({ leave: lr, decision: "APPROVED" })}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-green-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-green-700"
                                   >
-                                    <Check className="h-4 w-4" />
+                                    <Check className="h-3.5 w-3.5" />
+                                    Approve
                                   </button>
                                   <button
-                                    title="Reject"
-                                    disabled={setLeaveStatus.isPending}
-                                    onClick={() =>
-                                      setLeaveStatus.mutate({
-                                        id: lr.id,
-                                        status: "REJECTED",
-                                      })
-                                    }
-                                    className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                                    onClick={() => setReviewing({ leave: lr, decision: "REJECTED" })}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50"
                                   >
-                                    <XCircle className="h-4 w-4" />
+                                    <XCircle className="h-3.5 w-3.5" />
+                                    Reject
                                   </button>
                                 </>
+                              ) : lr.status === "PENDING" ? (
+                                <span className="text-xs text-gray-400">
+                                  {isManager ? "Another manager must review" : "Awaiting approval"}
+                                </span>
+                              ) : lr.status === "APPROVED" && canReview(lr) ? (
+                                <button
+                                  onClick={() => setReviewing({ leave: lr, decision: "CANCELLED" })}
+                                  className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-50"
+                                >
+                                  Cancel leave
+                                </button>
                               ) : (
                                 <span className="text-xs text-gray-400">--</span>
                               )}
@@ -849,6 +848,10 @@ export default function HRPage() {
                   </div>
                 </div>
 
+                {leaveForm.start_date && leaveForm.end_date && (
+                  <LeaveDaysSummary start={leaveForm.start_date} end={leaveForm.end_date} />
+                )}
+
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-gray-700">
                     Reason
@@ -1036,6 +1039,162 @@ export default function HRPage() {
           </div>
         </div>
       )}
+
+      {reviewing && (
+        <ReviewLeaveModal
+          leave={reviewing.leave}
+          decision={reviewing.decision}
+          employee={employees.find((e) => e.user_id === reviewing.leave.user_id) ?? null}
+          onClose={() => setReviewing(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** "3 working days (excludes weekends and 1 public holiday: New Year's Day)". */
+function LeaveDaysSummary({ start, end }: { start: string; end: string }) {
+  const { days, holidays } = countLeaveDays(start, end);
+  return (
+    <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">
+      <span className="font-semibold">
+        {days} working day{days === 1 ? "" : "s"}
+      </span>{" "}
+      — weekends
+      {holidays.length > 0 && (
+        <>
+          {" "}and {holidays.length} public holiday{holidays.length === 1 ? "" : "s"} (
+          {holidays.map((h) => h.name).join(", ")})
+        </>
+      )}{" "}
+      don&rsquo;t count as leave.
+    </p>
+  );
+}
+
+const BALANCE_LABEL: Record<string, string> = {
+  annual_leave_balance: "annual leave",
+  sick_leave_balance: "sick leave",
+  compassionate_leave_balance: "compassionate leave",
+};
+
+function ReviewLeaveModal({
+  leave,
+  decision,
+  employee,
+  onClose,
+}: {
+  leave: EnrichedLeave;
+  decision: LeaveStatus;
+  employee: Employee | null;
+  onClose: () => void;
+}) {
+  const setLeaveStatus = useSetLeaveStatus();
+  const counted = countLeaveDays(leave.start_date, leave.end_date);
+  const [days, setDays] = useState(String(decision === "APPROVED" ? counted.days : leave.days));
+  const col = balanceColumn(leave.leave_type);
+  const balance = col && employee ? Number(employee[col]) : null;
+  const daysNum = Number(days);
+  const after = balance !== null ? balance - (decision === "APPROVED" ? daysNum : decision === "CANCELLED" ? -leave.days : 0) : null;
+  const short = decision === "APPROVED" && balance !== null && daysNum > balance;
+  const noRecord = decision === "APPROVED" && col !== null && !employee;
+
+  const verb = decision === "APPROVED" ? "Approve" : decision === "REJECTED" ? "Reject" : "Cancel";
+
+  async function submit() {
+    try {
+      await setLeaveStatus.mutateAsync({
+        id: leave.id,
+        status: decision,
+        days: decision === "APPROVED" ? daysNum : undefined,
+      });
+      onClose();
+    } catch {
+      /* the hook shows the error */
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center">
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative mx-4 w-full max-w-md rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
+          <h2 className="text-lg font-bold text-gray-900">{verb} leave</h2>
+          <button onClick={onClose} className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="space-y-4 px-6 py-5 text-sm">
+          <div className="rounded-lg bg-gray-50 p-3">
+            <p className="font-semibold text-gray-900">{leave.employeeName}</p>
+            <p className="text-gray-600">
+              {formatLabel(leave.leave_type)} leave · {formatDate(leave.start_date)} – {formatDate(leave.end_date)}
+            </p>
+            {leave.reason && <p className="mt-1 text-gray-500">&ldquo;{leave.reason}&rdquo;</p>}
+          </div>
+
+          {decision === "APPROVED" && (
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-gray-700">Working days to charge</label>
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                value={days}
+                onChange={(e) => setDays(e.target.value)}
+                className="w-32 rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+              <div className="mt-2">
+                <LeaveDaysSummary start={leave.start_date} end={leave.end_date} />
+              </div>
+              {counted.days !== leave.days && (
+                <p className="mt-1 text-xs text-amber-700">
+                  The request says {leave.days} day{leave.days === 1 ? "" : "s"}; {counted.days} are working days.
+                </p>
+              )}
+            </div>
+          )}
+
+          {col && balance !== null && (
+            <p className="text-gray-600">
+              {BALANCE_LABEL[col][0].toUpperCase() + BALANCE_LABEL[col].slice(1)} balance:{" "}
+              <span className="font-semibold text-gray-900">{balance}</span> day{balance === 1 ? "" : "s"}
+              {decision !== "REJECTED" && after !== null && (
+                <>
+                  {" "}→ <span className={cn("font-semibold", short ? "text-red-600" : "text-gray-900")}>{after}</span> after this
+                </>
+              )}
+            </p>
+          )}
+          {short && <p className="text-xs text-red-600">Not enough leave left. Reduce the days, or record the rest as unpaid leave.</p>}
+          {noRecord && (
+            <p className="text-xs text-red-600">
+              {leave.employeeName} has no employment record, so their leave balance can&rsquo;t be updated. Add their employment details first
+              (Settings → Team &amp; access, or Add Employee).
+            </p>
+          )}
+          {!col && decision === "APPROVED" && (
+            <p className="text-xs text-gray-500">{formatLabel(leave.leave_type)} leave doesn&rsquo;t draw from a leave balance.</p>
+          )}
+          <p className="text-xs text-gray-400">{leave.employeeName.split(" ")[0]} will get a notification.</p>
+        </div>
+        <div className="flex justify-end gap-3 border-t border-gray-200 px-6 py-4">
+          <button onClick={onClose} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            Back
+          </button>
+          <button
+            onClick={submit}
+            disabled={setLeaveStatus.isPending || short || noRecord || (decision === "APPROVED" && !(daysNum >= 0))}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50",
+              decision === "APPROVED" ? "bg-green-600 hover:bg-green-700" : decision === "REJECTED" ? "bg-red-600 hover:bg-red-700" : "bg-gray-700 hover:bg-gray-800"
+            )}
+          >
+            {setLeaveStatus.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            {verb} leave
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

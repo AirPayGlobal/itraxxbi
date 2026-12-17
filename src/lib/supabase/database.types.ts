@@ -791,6 +791,10 @@ export type Database = {
     Functions: {
       current_profile_id: { Args: Record<string, never>; Returns: string | null };
       mark_payslip_viewed: { Args: { payslip: string }; Returns: undefined };
+      review_leave_request: {
+        Args: { p_id: string; p_decision: LeaveStatus; p_days: number | null };
+        Returns: LeaveRequestRow;
+      };
     };
     Enums: {
       user_role: UserRole;

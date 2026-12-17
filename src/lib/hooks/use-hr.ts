@@ -2,8 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { createClient, getSignedInProfile } from "@/lib/supabase/client";
-import { createNotification } from "@/lib/hooks/use-notifications";
+import { createClient } from "@/lib/supabase/client";
 import type {
   EmployeeRow,
   LeaveRequestRow,
@@ -25,11 +24,6 @@ export type Profile = Pick<
   "id" | "name" | "department" | "job_title" | "role"
 >;
 
-async function currentUserId(): Promise<string> {
-  const user = await getSignedInProfile();
-  if (!user) throw new Error("You must be signed in.");
-  return user.id;
-}
 
 // Profiles — used to resolve employee/leave names and populate pickers.
 export function useProfiles() {
@@ -146,38 +140,27 @@ export function useSetLeaveStatus() {
     mutationFn: async ({
       id,
       status,
+      days,
     }: {
       id: string;
       status: LeaveStatus;
+      /** Working days to charge (defaults to the request's days). */
+      days?: number;
     }): Promise<LeaveRequest> => {
-      const approved_by_id = await currentUserId();
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .update({
-          status,
-          approved_by_id,
-          approved_at: new Date().toISOString(),
-        })
-        .eq("id", id)
-        .select()
-        .single();
-      if (error) throw error;
-
-      // Notify the employee of the decision.
-      await createNotification({
-        userId: data.user_id,
-        title: `Leave request ${status.toLowerCase()}`,
-        message: `Your ${data.leave_type.toLowerCase()} leave (${data.start_date} – ${data.end_date}) was ${status.toLowerCase()}.`,
-        type: "LEAVE",
-        link: "/hr",
+      // One database call approves/rejects, updates the leave balance and notifies the employee.
+      const { data, error } = await supabase.rpc("review_leave_request", {
+        p_id: id,
+        p_decision: status,
+        p_days: days ?? null,
       });
-
-      return data;
+      if (error) throw error;
+      return data as LeaveRequest;
     },
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: LEAVE_KEY });
+      qc.invalidateQueries({ queryKey: EMP_KEY });
       toast.success(
-        vars.status === "APPROVED" ? "Leave approved" : "Leave rejected"
+        vars.status === "APPROVED" ? "Leave approved" : vars.status === "CANCELLED" ? "Leave cancelled" : "Leave rejected"
       );
     },
     onError: (e: Error) => toast.error(e.message || "Failed to update request"),
