@@ -80,12 +80,28 @@ export const DEADLINE_COLORS: Record<DeadlineState, string> = {
 };
 
 /** End of the due day, so a task due "on the 5th" is on time all of the 5th. */
+/**
+ * Organisation time zone for day boundaries and period cut-offs: Africa/Windhoek (UTC+2 all year,
+ * no daylight saving since 2017). Timestamps are stored in UTC.
+ */
+export const ORG_TIME_ZONE = "Africa/Windhoek";
+export const ORG_UTC_OFFSET_MS = 2 * 3600_000;
+
+/** Start of a calendar day (YYYY-MM-DD or a date-only timestamp) in the organisation's time zone. */
+export function startOfOrgDay(day: string): number {
+  const d = new Date(day.length === 10 ? `${day}T00:00:00Z` : day);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - ORG_UTC_OFFSET_MS;
+}
+
+/** End of a calendar day in the organisation's time zone. */
+export function endOfOrgDay(day: string): number {
+  return startOfOrgDay(day) + 86_400_000 - 1;
+}
+
+/** Deadline instant: a date-only due date means the end of that day (Windhoek); a timestamp is exact. */
 export function endOfDueDay(due: string): number {
-  const d = new Date(due);
-  if (/T00:00:00(\.000)?(Z|\+00:00)?$/.test(due) || /^\d{4}-\d{2}-\d{2}$/.test(due)) {
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999);
-  }
-  return d.getTime();
+  if (/T00:00:00(\.000)?(Z|\+00:00)?$/.test(due) || /^\d{4}-\d{2}-\d{2}$/.test(due)) return endOfOrgDay(due.slice(0, 10));
+  return new Date(due).getTime();
 }
 
 /**
