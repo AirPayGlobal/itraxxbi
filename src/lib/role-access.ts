@@ -6,21 +6,22 @@ export const roleAccess: Record<string, string[]> = {
     "/customers", "/customer-onboarding", "/staff", "/hr", "/payslips",
     "/documents", "/inventory", "/finance", "/sales-pipeline", "/my-portal",
     "/meeting-ai", "/traxx", "/settings", "/salary-advice", "/my-work",
-    "/my-performance", "/performance-settings", "/reviews",
+    "/my-performance", "/performance-settings", "/reviews", "/requisitions", "/requisition-print",
   ],
   MANAGER: [
     "/", "/projects", "/tasks", "/jobcards", "/inspections", "/tickets",
     "/customers", "/customer-onboarding", "/staff", "/hr", "/payslips", "/documents",
     "/inventory", "/finance", "/sales-pipeline", "/my-portal", "/meeting-ai",
-    "/traxx", "/salary-advice", "/my-work", "/my-performance", "/reviews",
+    "/traxx", "/salary-advice", "/my-work", "/my-performance", "/reviews", "/requisitions", "/requisition-print",
   ],
   TECHNICIAN: [
     "/", "/tasks", "/jobcards", "/inspections", "/tickets", "/customers",
     "/documents", "/inventory", "/my-portal", "/salary-advice", "/my-work", "/my-performance", "/reviews",
+    "/requisitions", "/requisition-print",
   ],
   STAFF: [
     "/", "/tasks", "/tickets", "/documents", "/hr", "/my-portal", "/salary-advice", "/my-work",
-    "/my-performance", "/reviews",
+    "/my-performance", "/reviews", "/requisitions", "/requisition-print",
   ],
   // On the demo site the read-only login can look at every module (it still can't change anything:
   // the database refuses VIEWER writes). Settings stays closed so nobody can change the shared login.
@@ -28,7 +29,7 @@ export const roleAccess: Record<string, string[]> = {
     ? [
         "/", "/projects", "/tasks", "/jobcards", "/inspections", "/tickets", "/customers", "/customer-onboarding",
         "/staff", "/hr", "/documents", "/inventory", "/finance", "/sales-pipeline", "/meeting-ai", "/traxx",
-        "/reviews",
+        "/reviews", "/requisitions", "/requisition-print",
       ]
     : ["/", "/projects", "/tasks", "/jobcards", "/customers", "/finance"],
   CLIENT: ["/portal"],
