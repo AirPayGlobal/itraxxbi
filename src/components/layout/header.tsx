@@ -46,6 +46,7 @@ const routeTitles: Record<string, string> = {
   "/my-performance": "My Performance",
   "/reviews": "Performance Reviews",
   "/requisitions": "Payment Requisitions",
+  "/loans": "Staff Loans",
   "/performance-settings": "Performance settings",
   "/documents": "Documents",
   "/inventory": "Inventory",

@@ -6,22 +6,22 @@ export const roleAccess: Record<string, string[]> = {
     "/customers", "/customer-onboarding", "/staff", "/hr", "/payslips",
     "/documents", "/inventory", "/finance", "/sales-pipeline", "/my-portal",
     "/meeting-ai", "/traxx", "/settings", "/salary-advice", "/my-work",
-    "/my-performance", "/performance-settings", "/reviews", "/requisitions", "/requisition-print",
+    "/my-performance", "/performance-settings", "/reviews", "/requisitions", "/requisition-print", "/loans", "/loan-agreement",
   ],
   MANAGER: [
     "/", "/projects", "/tasks", "/jobcards", "/inspections", "/tickets",
     "/customers", "/customer-onboarding", "/staff", "/hr", "/payslips", "/documents",
     "/inventory", "/finance", "/sales-pipeline", "/my-portal", "/meeting-ai",
-    "/traxx", "/salary-advice", "/my-work", "/my-performance", "/reviews", "/requisitions", "/requisition-print",
+    "/traxx", "/salary-advice", "/my-work", "/my-performance", "/reviews", "/requisitions", "/requisition-print", "/loans", "/loan-agreement",
   ],
   TECHNICIAN: [
     "/", "/tasks", "/jobcards", "/inspections", "/tickets", "/customers",
     "/documents", "/inventory", "/my-portal", "/salary-advice", "/my-work", "/my-performance", "/reviews",
-    "/requisitions", "/requisition-print",
+    "/requisitions", "/requisition-print", "/loans", "/loan-agreement",
   ],
   STAFF: [
     "/", "/tasks", "/tickets", "/documents", "/hr", "/my-portal", "/salary-advice", "/my-work",
-    "/my-performance", "/reviews", "/requisitions", "/requisition-print",
+    "/my-performance", "/reviews", "/requisitions", "/requisition-print", "/loans", "/loan-agreement",
   ],
   // On the demo site the read-only login can look at every module (it still can't change anything:
   // the database refuses VIEWER writes). Settings stays closed so nobody can change the shared login.
@@ -29,7 +29,7 @@ export const roleAccess: Record<string, string[]> = {
     ? [
         "/", "/projects", "/tasks", "/jobcards", "/inspections", "/tickets", "/customers", "/customer-onboarding",
         "/staff", "/hr", "/documents", "/inventory", "/finance", "/sales-pipeline", "/meeting-ai", "/traxx",
-        "/reviews", "/requisitions", "/requisition-print",
+        "/reviews", "/requisitions", "/requisition-print", "/loans", "/loan-agreement",
       ]
     : ["/", "/projects", "/tasks", "/jobcards", "/customers", "/finance"],
   CLIENT: ["/portal"],

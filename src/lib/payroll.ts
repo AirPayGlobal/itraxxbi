@@ -158,6 +158,8 @@ export type PayeOptions = {
   deductions?: AmountMap;
   /** Business share (%) of travel / motor vehicle allowances, supported by a logbook. */
   travelBusinessPct?: number;
+  /** Taxable non-cash fringe benefits for the month (e.g. an interest-free staff loan). Taxed, not paid. */
+  taxableBenefits?: number;
 };
 
 /**
@@ -171,7 +173,7 @@ export function calculateMonthlyPaye(
   opts: PayeOptions = {}
 ): number {
   const pct = opts.travelBusinessPct ?? 0;
-  let regular = Number(basicSalary) || 0;
+  let regular = (Number(basicSalary) || 0) + Math.max(0, Number(opts.taxableBenefits) || 0);
   let irregular = 0;
   for (const [k, v] of Object.entries(allowances)) {
     const taxable = (Number(v) || 0) - nonTaxablePortion(k, Number(v), pct);
@@ -198,6 +200,55 @@ export function calculateStatutoryDeductions(
     paye: calculateMonthlyPaye(basicSalary, allowances, opts),
     social_security: calculateSocialSecurity(basicSalary, opts.period),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Staff loans
+// ---------------------------------------------------------------------------
+
+/**
+ * Official interest rate for employee loans. An interest-free loan from the employer is a taxable
+ * fringe benefit: interest at this rate on the outstanding balance, less interest the employee pays
+ * (our loans charge none), i.e. 1% of the balance a month.
+ */
+export const LOAN_BENEFIT_RATE_PA = 0.12;
+/** Casual loans up to this amount, and study loans, are exempt from the loan fringe benefit. */
+export const LOAN_BENEFIT_EXEMPT_MAX = 3000;
+/** Staff loan repayment line on payslips. */
+export const STAFF_LOAN_KEY = "staff_loan_repayment";
+
+/** Monthly taxable benefit of an interest-free staff loan, on the balance before this month's repayment. */
+export function staffLoanFringeBenefit(input: { principal: number; balanceBefore: number; purpose?: string | null }): number {
+  const principal = Number(input.principal) || 0;
+  if (input.purpose === "STUDY" || principal <= LOAN_BENEFIT_EXEMPT_MAX) return 0;
+  return round2(Math.max(0, Number(input.balanceBefore) || 0) * (LOAN_BENEFIT_RATE_PA / 12));
+}
+
+/** This month's deduction: the instalment, but never more than what is still owed. */
+export function staffLoanDeduction(instalment: number, balance: number): number {
+  return round2(Math.max(0, Math.min(Number(instalment) || 0, Number(balance) || 0)));
+}
+
+/** Monthly instalment for a loan: the amount split evenly, rounded up to the cent (the last one is smaller). */
+export function staffLoanInstalment(principal: number, months: number): number {
+  const m = Math.max(1, Math.floor(Number(months) || 1));
+  return Math.ceil(((Number(principal) || 0) * 100) / m) / 100;
+}
+
+/** Repayment plan: one row per payroll month from `firstPeriod` until the balance is cleared. */
+export function staffLoanSchedule(principal: number, instalment: number, firstPeriod: string): { period: string; amount: number; balance: number }[] {
+  const out: { period: string; amount: number; balance: number }[] = [];
+  let balance = round2(Number(principal) || 0);
+  let [y, m] = firstPeriod.split("-").map(Number);
+  if (!y || !m || !(instalment > 0)) return out;
+  while (balance > 0 && out.length < 120) {
+    const amount = staffLoanDeduction(instalment, balance);
+    balance = round2(balance - amount);
+    out.push({ period: `${y}-${String(m).padStart(2, "0")}`, amount, balance });
+    m += 1;
+    if (m > 12) { m = 1; y += 1; }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -371,6 +422,7 @@ const KNOWN_LABELS: Record<string, string> = {
   pension_employer: "Pension Fund - Employer Contribution",
   medical_employer: "Medical Aid - Employer Contribution",
   loans: "Loans + Other",
+  staff_loan_repayment: "Staff Loan Repayment",
   unpaid_leave: "Unpaid Leave",
 };
 

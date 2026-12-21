@@ -169,8 +169,15 @@ export function SalaryAdviceSheet({ data }: { data: SalaryAdviceSheetData }) {
           </tr>
         </tbody>
       </table>
-      {advice.loanBalance !== 0 && (
+      {advice.loanBalance !== 0 && !advice.loanRepaidHere && (
         <p className="mt-1 px-1 text-[8pt] italic text-slate-600">Loan balance due is shown for information and is not deducted.</p>
+      )}
+      {advice.loanRepaidHere && (
+        <p className="mt-1 px-1 text-[8pt] italic text-slate-600">
+          Loan balance due is after this month&rsquo;s staff loan repayment.
+          {advice.loanBenefit > 0 &&
+            ` PAYE includes a taxable fringe benefit of N$${formatAccounting(advice.loanBenefit)} on the interest-free staff loan (not paid out).`}
+        </p>
       )}
 
       {/* Cost to company */}

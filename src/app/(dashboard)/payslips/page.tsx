@@ -1298,6 +1298,7 @@ function EditPayslipModal({
   const [ot15, setOt15] = useState(meta.hours?.overtime_15 ? String(meta.hours.overtime_15) : "");
   const [ot20, setOt20] = useState(meta.hours?.overtime_20 ? String(meta.hours.overtime_20) : "");
   const [loanBalance, setLoanBalance] = useState(meta.loan_balance ? String(meta.loan_balance) : "");
+  const loanBenefit = Number(meta.fringe_benefits?.staff_loan) || 0;
   const [ordinaryHours, setOrdinaryHours] = useState(String(meta.ordinary_hours_week ?? DEFAULT_ORDINARY_HOURS_PER_WEEK));
   const [travelPct, setTravelPct] = useState(meta.travel_business_pct ? String(meta.travel_business_pct) : "");
   const [erPension, setErPension] = useState(meta.employer_contributions?.pension ? String(meta.employer_contributions.pension) : "");
@@ -1338,6 +1339,7 @@ function EditPayslipModal({
       period: payslip.period,
       deductions,
       travelBusinessPct: Number(travelPct) || 0,
+      taxableBenefits: loanBenefit,
     });
     setDeductionLines((prev) => {
       const next = prev.filter((l) => {
@@ -1484,8 +1486,22 @@ function EditPayslipModal({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Loan balance due (N$)</label>
-              <input type="number" step="0.01" min="0" value={loanBalance} onChange={(e) => setLoanBalance(e.target.value)} className={inputCls} placeholder="0.00" />
-              <p className="mt-1 text-xs text-slate-400">Shown for information; not deducted.</p>
+              {meta.staff_loan ? (
+                <>
+                  <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                    {meta.staff_loan.number}: {Number(meta.loan_balance ?? 0).toFixed(2)} after this repayment
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Follows the &ldquo;Staff Loan Repayment&rdquo; line and the loan ledger.
+                    {loanBenefit > 0 && ` Taxable loan benefit of N$${loanBenefit.toFixed(2)} is included in PAYE.`}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <input type="number" step="0.01" min="0" value={loanBalance} onChange={(e) => setLoanBalance(e.target.value)} className={inputCls} placeholder="0.00" />
+                  <p className="mt-1 text-xs text-slate-400">Shown for information; not deducted.</p>
+                </>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Employer pension contribution (N$)</label>
