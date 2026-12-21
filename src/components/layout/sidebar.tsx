@@ -35,6 +35,7 @@ import {
   Gauge,
   ClipboardList,
   HandCoins,
+  PiggyBank,
 } from "lucide-react";
 
 const navigationItems = [
@@ -53,6 +54,7 @@ const navigationItems = [
   { label: "HR & Leave", href: "/hr", icon: Calendar },
   { label: "Payslips", href: "/payslips", icon: Receipt },
   { label: "Requisitions", href: "/requisitions", icon: HandCoins },
+  { label: "Staff Loans", href: "/loans", icon: PiggyBank },
   { label: "Documents", href: "/documents", icon: FileText },
   { label: "Inventory", href: "/inventory", icon: Package },
   { label: "Finance", href: "/finance", icon: DollarSign },

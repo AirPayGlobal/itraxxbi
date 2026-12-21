@@ -24,6 +24,9 @@ import {
   formatPeriod,
   lastDayOfPeriod,
   nextPayslipNumbers,
+  STAFF_LOAN_KEY,
+  staffLoanDeduction,
+  staffLoanFringeBenefit,
   type AmountMap,
 } from "@/lib/payroll";
 
@@ -185,13 +188,30 @@ export function useGeneratePayslips() {
       );
       const pay_date = lastDayOfPeriod(period);
 
+      // Active staff loans due from this month: deduct the instalment and tax the loan benefit.
+      const { data: loans, error: loansErr } = await supabase
+        .from("staff_loans")
+        .select("employee_id, principal, instalment, balance, purpose_type, first_period")
+        .eq("status", "ACTIVE")
+        .lte("first_period", period);
+      if (loansErr) throw loansErr;
+      const loanOf = new Map((loans ?? []).map((l) => [l.employee_id, l] as const));
+
       const rows = toCreate.map((p, i) => {
         const basic_salary = Number(p.employee!.salary) || 0;
         const allowances: AmountMap = {};
-        const deductions: AmountMap = cleanAmounts(
-          calculateStatutoryDeductions(basic_salary, allowances, { period })
-        );
+        const loan = loanOf.get(p.id);
+        const repayment = loan ? staffLoanDeduction(Number(loan.instalment), Number(loan.balance)) : 0;
+        const benefit = loan && repayment > 0
+          ? staffLoanFringeBenefit({ principal: Number(loan.principal), balanceBefore: Number(loan.balance), purpose: loan.purpose_type })
+          : 0;
+        const deductions: AmountMap = cleanAmounts({
+          ...calculateStatutoryDeductions(basic_salary, allowances, { period, taxableBenefits: benefit }),
+          ...(repayment > 0 ? { [STAFF_LOAN_KEY]: repayment } : {}),
+        });
+        const meta: PayslipMeta = benefit > 0 ? { fringe_benefits: { staff_loan: benefit } } : {};
         return {
+          meta,
           payslip_number: numbers[i],
           user_id: p.id,
           period,

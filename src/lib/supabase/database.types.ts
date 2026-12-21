@@ -623,8 +623,12 @@ export type PayslipRow = Timestamps & {
 export type PayslipMeta = {
   /** Hours worked per earnings line, keyed like `allowances` (e.g. { overtime_15: 6 }). */
   hours?: Record<string, number>;
-  /** Outstanding loan balance shown for information; not deducted. */
+  /** Outstanding loan balance (after this payslip's staff loan repayment, if any). */
   loan_balance?: number;
+  /** Set by the database when the payslip repays a staff loan. */
+  staff_loan?: { loan_id: string; number: string; principal: number; balance_before: number; repayment: number };
+  /** Taxable non-cash benefits included in PAYE but not paid (e.g. interest-free staff loan). */
+  fringe_benefits?: { staff_loan?: number };
   /** Business share (%) of travel / motor vehicle allowance, backed by a logbook; non-taxable. */
   travel_business_pct?: number;
   /** Ordinary hours per week used for the hourly basic wage (overtime). */
@@ -774,6 +778,58 @@ export type RequisitionLineRow = {
 export type RequisitionEventRow = {
   id: string;
   requisition_id: string;
+  actor_id: string | null;
+  action: string;
+  note: string | null;
+  created_at: string;
+  is_demo: boolean;
+};
+
+// ---- Staff loans (20261223000000_staff_loans.sql) ----
+export type StaffLoanStatus = "PENDING" | "ACTIVE" | "SETTLED" | "REJECTED" | "CANCELLED";
+export type StaffLoanPurpose = "PERSONAL" | "EMERGENCY" | "MEDICAL" | "STUDY" | "OTHER";
+export type StaffLoanRow = {
+  id: string;
+  number: string;
+  employee_id: string;
+  purpose_type: StaffLoanPurpose;
+  reason: string | null;
+  amount_requested: number;
+  months_requested: number;
+  principal: number | null;
+  months: number | null;
+  instalment: number | null;
+  first_period: string | null;
+  consent_at: string | null;
+  consent_name: string | null;
+  status: StaffLoanStatus;
+  decided_by_id: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  disbursed_on: string | null;
+  disbursement_reference: string | null;
+  repaid: number;
+  balance: number;
+  settled_at: string | null;
+  created_at: string;
+  updated_at: string;
+  is_demo: boolean;
+};
+export type StaffLoanRepaymentRow = {
+  id: string;
+  loan_id: string;
+  payslip_id: string | null;
+  period: string;
+  amount: number;
+  source: "PAYSLIP" | "MANUAL";
+  note: string | null;
+  recorded_by_id: string | null;
+  created_at: string;
+  is_demo: boolean;
+};
+export type StaffLoanEventRow = {
+  id: string;
+  loan_id: string;
   actor_id: string | null;
   action: string;
   note: string | null;
@@ -962,6 +1018,17 @@ export type Database = {
         Partial<Omit<RequisitionLineRow, "amount">>
       >;
       requisition_events: TableConfig<RequisitionEventRow, Partial<RequisitionEventRow>, Partial<RequisitionEventRow>>;
+      staff_loans: TableConfig<
+        StaffLoanRow,
+        Partial<StaffLoanRow> & Pick<StaffLoanRow, "amount_requested" | "months_requested">,
+        Partial<StaffLoanRow>
+      >;
+      staff_loan_repayments: TableConfig<
+        StaffLoanRepaymentRow,
+        Partial<StaffLoanRepaymentRow> & Pick<StaffLoanRepaymentRow, "loan_id" | "period" | "amount">,
+        Partial<StaffLoanRepaymentRow>
+      >;
+      staff_loan_events: TableConfig<StaffLoanEventRow, Partial<StaffLoanEventRow>, Partial<StaffLoanEventRow>>;
       record_files: TableConfig<
         RecordFileRow,
         Partial<RecordFileRow> & Pick<RecordFileRow, "area" | "entity_id" | "path" | "file_name">,

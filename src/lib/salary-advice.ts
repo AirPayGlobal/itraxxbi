@@ -20,6 +20,7 @@ import {
   amountLabel,
   nonTaxablePortion,
   round2,
+  STAFF_LOAN_KEY,
   type AmountMap,
 } from "@/lib/payroll";
 import type { PayslipMeta } from "@/lib/supabase/database.types";
@@ -56,8 +57,12 @@ export type SalaryAdvice = {
   /** Custom deductions, printed as "Other: <label>". */
   otherDeductions: AmountLine[];
   totalDeductions: number;
-  /** Outstanding loan balance, for information only (not deducted). */
+  /** Outstanding loan balance (after this payslip's staff loan repayment, if any). */
   loanBalance: number;
+  /** True when the balance belongs to a staff loan repaid through this payslip. */
+  loanRepaidHere: boolean;
+  /** Taxable non-cash benefit of an interest-free staff loan (in PAYE, not paid). */
+  loanBenefit: number;
   netPay: number;
   costToCompany: AmountLine[];
   costToCompanyTotal: number;
@@ -104,7 +109,11 @@ export function buildSalaryAdvice(input: {
   }));
   const otherDeductions: AmountLine[] = Object.keys(deductionsMap)
     .filter((k) => !(DEDUCTION_KEYS as readonly string[]).includes(k))
-    .map((k) => ({ key: k, label: `Other: ${amountLabel(k)}`, amount: round2(Number(deductionsMap[k]) || 0) }));
+    .map((k) => ({
+      key: k,
+      label: k === STAFF_LOAN_KEY ? amountLabel(k) : `Other: ${amountLabel(k)}`,
+      amount: round2(Number(deductionsMap[k]) || 0),
+    }));
   const totalDeductions = round2(
     [...deductions, ...otherDeductions].reduce((a, l) => a + l.amount, 0)
   );
@@ -128,6 +137,8 @@ export function buildSalaryAdvice(input: {
     otherDeductions,
     totalDeductions,
     loanBalance: round2(Number(input.meta?.loan_balance) || 0),
+    loanRepaidHere: (Number(deductionsMap[STAFF_LOAN_KEY]) || 0) > 0,
+    loanBenefit: round2(Number(input.meta?.fringe_benefits?.staff_loan) || 0),
     netPay: round2(gross.total - totalDeductions),
     costToCompany,
     costToCompanyTotal,
