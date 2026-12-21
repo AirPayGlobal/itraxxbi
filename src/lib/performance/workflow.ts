@@ -143,16 +143,19 @@ export function reviewAccess(viewer: ReviewViewer, review: Pick<ReviewRecord, "e
   const isEmployee = review.employee_id === viewer.id;
   const isManager = !isEmployee && (review.manager_id === viewer.id || review.reviewer_id === viewer.id);
   const isUpline = !isEmployee && uplineIds.includes(viewer.id);
+  // Read-only demo login (the server only lets a VIEWER through for the demo dataset).
+  const isObserver = viewer.role === "VIEWER";
   const released = RELEASED.includes(review.status);
   return {
     isAdmin,
+    isObserver,
     isEmployee,
     isManager,
     isUpline,
     /** Can open the review page at all. */
-    canView: isAdmin || isEmployee || isManager || isUpline,
+    canView: isAdmin || isEmployee || isManager || isUpline || isObserver,
     /** Sees calculated results and protected aggregates. Employees only after the meeting. */
-    canSeeResults: isAdmin || isManager || isUpline || (isEmployee && released),
+    canSeeResults: isAdmin || isManager || isUpline || isObserver || (isEmployee && released),
     /** Sees who the reviewers are (to nominate and chase them). Never which answer is whose. */
     canSeeReviewerNames: isAdmin || isManager,
     canManageReviewers: (isAdmin || isManager) && !CLOSED.includes(review.status),

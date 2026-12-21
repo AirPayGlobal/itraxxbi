@@ -11,8 +11,8 @@ type Params = { params: Promise<{ id: string }> };
 
 const COLLECTING = ["CONFIGURED", "OPEN", "IN_PROGRESS", "AWAITING_MANAGER", "AWAITING_CALIBRATION"];
 
-async function context(id: string) {
-  const ctx = await setup();
+async function context(id: string, read = false) {
+  const ctx = await setup({ demoObserver: read });
   if (ctx instanceof NextResponse) return ctx;
   const { db, viewer } = ctx;
   const bundle = await loadReview(db, id, viewer.isDemo);
@@ -27,7 +27,7 @@ async function context(id: string) {
 /** The review as this viewer may see it (anonymity enforced by buildReviewView). */
 export async function GET(_req: NextRequest, { params }: Params) {
   const { id } = await params;
-  const c = await context(id);
+  const c = await context(id, true);
   if (c instanceof NextResponse) return c;
   const { db, viewer, review, assignments, goals, people, names, upline, access } = c;
 

@@ -28,6 +28,7 @@ export const roleAccess: Record<string, string[]> = {
     ? [
         "/", "/projects", "/tasks", "/jobcards", "/inspections", "/tickets", "/customers", "/customer-onboarding",
         "/staff", "/hr", "/documents", "/inventory", "/finance", "/sales-pipeline", "/meeting-ai", "/traxx",
+        "/reviews",
       ]
     : ["/", "/projects", "/tasks", "/jobcards", "/customers", "/finance"],
   CLIENT: ["/portal"],

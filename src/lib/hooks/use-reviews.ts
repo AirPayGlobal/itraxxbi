@@ -84,7 +84,7 @@ export interface LegacyRow {
 }
 
 export interface ReviewsDashboard {
-  viewer: { id: string; role: string; name: string };
+  viewer: { id: string; role: string; name: string; observer?: boolean };
   cycles: Cycle[];
   toComplete: ReviewTask[];
   myReviews: MyReviewRow[];
