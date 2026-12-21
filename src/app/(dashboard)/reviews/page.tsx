@@ -13,16 +13,19 @@ type Tab = "todo" | "mine" | "team" | "cycles" | "insights" | "history";
 
 export default function ReviewsPage() {
   const q = useReviewsDashboard();
-  const [tab, setTab] = useState<Tab>("todo");
+  const [picked, setTab] = useState<Tab | null>(null);
   const d = q.data;
   const isAdmin = d?.viewer.role === "ADMIN";
+  const observer = !!d?.viewer.observer;
+  const seesAll = isAdmin || observer;
+  const tab: Tab = picked ?? (observer ? "team" : "todo");
   const tabs: { key: Tab; label: string; show: boolean; count?: number }[] = [
-    { key: "todo", label: "To complete", show: true, count: d?.toComplete.filter((t) => t.status !== "SUBMITTED").length },
-    { key: "mine", label: "My reviews", show: true },
-    { key: "team", label: isAdmin ? "All reviews" : "My team", show: !!d && (isAdmin || d.team.length > 0) },
+    { key: "todo", label: "To complete", show: !observer, count: d?.toComplete.filter((t) => t.status !== "SUBMITTED").length },
+    { key: "mine", label: "My reviews", show: !observer },
+    { key: "team", label: seesAll ? "All reviews" : "My team", show: !!d && (seesAll || d.team.length > 0) },
     { key: "cycles", label: "Cycles", show: isAdmin },
-    { key: "insights", label: "Insights", show: !!d && (isAdmin || d.team.length > 0) },
-    { key: "history", label: "Previous reviews", show: true },
+    { key: "insights", label: "Insights", show: !!d && (seesAll || d.team.length > 0) },
+    { key: "history", label: "Previous reviews", show: !observer },
   ];
 
   return (
@@ -33,6 +36,12 @@ export default function ReviewsPage() {
           360° reviews: objectives (60%), your manager&apos;s assessment (25%) and protected peer feedback (15%). Peer and upward feedback is anonymous and only shown when at least three people respond.
         </p>
       </div>
+
+      {observer && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Read-only demo view of a sample review cycle. Reviewer names are hidden here, as they are from employees.
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-1 border-b border-gray-200">
         {tabs.filter((t) => t.show).map((t) => (
