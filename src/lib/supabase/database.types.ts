@@ -723,7 +723,64 @@ export type ActivityLogRow = {
 };
 
 // ---- Data uploads (20261114000000_data_uploads.sql) ----
-export type RecordFileArea = "payslip" | "deal" | "payment" | "debtors";
+export type RecordFileArea = "payslip" | "deal" | "payment" | "debtors" | "requisition";
+// ---- Payment requisitions (20261222000000_requisitions.sql) ----
+export type RequisitionStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "PAID" | "CANCELLED";
+export type RequisitionCategory =
+  | "SUPPLIES" | "EQUIPMENT" | "FUEL_TRAVEL" | "REPAIRS" | "SERVICES" | "UTILITIES"
+  | "STAFF_REIMBURSEMENT" | "CLIENT_REFUND" | "OTHER";
+export type RequisitionPaymentMethod = "EFT" | "CASH" | "CARD" | "CHEQUE" | "OTHER";
+export type RequisitionRow = {
+  id: string;
+  number: string;
+  requested_by_id: string;
+  department: string | null;
+  title: string;
+  purpose: string | null;
+  category: RequisitionCategory;
+  payee_name: string;
+  payee_bank_name: string | null;
+  payee_account_number: string | null;
+  payee_branch_code: string | null;
+  payee_reference: string | null;
+  payment_method: RequisitionPaymentMethod;
+  currency: string;
+  amount: number;
+  needed_by: string | null;
+  status: RequisitionStatus;
+  submitted_at: string | null;
+  decided_by_id: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  paid_by_id: string | null;
+  paid_at: string | null;
+  payment_date: string | null;
+  payment_reference: string | null;
+  created_at: string;
+  updated_at: string;
+  is_demo: boolean;
+};
+export type RequisitionLineRow = {
+  id: string;
+  requisition_id: string;
+  position: number;
+  description: string;
+  quantity: number;
+  unit_price: number;
+  amount: number;
+  created_at: string;
+  is_demo: boolean;
+};
+export type RequisitionEventRow = {
+  id: string;
+  requisition_id: string;
+  actor_id: string | null;
+  action: string;
+  note: string | null;
+  created_at: string;
+  is_demo: boolean;
+};
+
 export type RecordFileRow = {
   id: string;
   area: RecordFileArea;
@@ -894,6 +951,17 @@ export type Database = {
         Partial<PerformanceKpiRow>
       >;
       trainings: TableConfig<TrainingRow, Partial<TrainingRow> & Pick<TrainingRow, "employee_id" | "name">, Partial<TrainingRow>>;
+      requisitions: TableConfig<
+        RequisitionRow,
+        Partial<RequisitionRow> & Pick<RequisitionRow, "title" | "payee_name">,
+        Partial<RequisitionRow>
+      >;
+      requisition_lines: TableConfig<
+        RequisitionLineRow,
+        Partial<Omit<RequisitionLineRow, "amount">> & Pick<RequisitionLineRow, "requisition_id" | "description">,
+        Partial<Omit<RequisitionLineRow, "amount">>
+      >;
+      requisition_events: TableConfig<RequisitionEventRow, Partial<RequisitionEventRow>, Partial<RequisitionEventRow>>;
       record_files: TableConfig<
         RecordFileRow,
         Partial<RecordFileRow> & Pick<RecordFileRow, "area" | "entity_id" | "path" | "file_name">,
